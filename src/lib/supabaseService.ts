@@ -96,6 +96,19 @@ export const supabaseService = {
     }
   },
 
+  /** Accept every outstanding invitation for the signed-in person's verified
+   * email. The database function performs the membership and audit write in one
+   * transaction so a browser can never grant itself a workspace. */
+  async acceptMyEventAccessInvites(): Promise<number> {
+    try {
+      const { data, error } = await supabase.rpc('accept_my_event_access_invites');
+      if (error) throw error;
+      return Number(data || 0);
+    } catch (err) {
+      return 0;
+    }
+  },
+
   // --- INITIAL FULL DATASET FETCH ---
   async fetchInitialDataset(): Promise<{ success: boolean; data?: SupabaseDataset }> {
     try {

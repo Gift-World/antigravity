@@ -28,6 +28,7 @@ export const Login: React.FC = () => {
       setIsLoading(false);
       return;
     }
+    await supabaseService.acceptMyEventAccessInvites();
     const profile = await supabaseService.getAuthenticatedProfile();
     const match = profile || users.find((u) => u.email === email);
     if (!match) {
