@@ -131,6 +131,8 @@ $$;
 REVOKE ALL ON FUNCTION public.current_app_user_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.has_event_workspace(UUID, TEXT[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.can_manage_event_access(UUID) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.accept_my_event_access_invites() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.activate_event_access_hardening() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.current_app_user_id() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.has_event_workspace(UUID, TEXT[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_manage_event_access(UUID) TO authenticated;
