@@ -1,5 +1,7 @@
 // src/components/layout/TopBar.tsx
 import React from 'react';
+import { AccountButton } from '@/components/auth/AccountButton';
+import { isSupabaseConfigured } from '@/lib/supabase';
 import { useAppStore } from '@/lib/store';
 import { UserRole } from '@/types/database';
 import { AntigravityLogo } from '@/components/ui/AntigravityLogo';
@@ -123,6 +125,9 @@ export const TopBar: React.FC<{ onOpenNavigation?: () => void }> = ({ onOpenNavi
             </div>
             <div className="flex items-center gap-1 mt-0.5">
               {getRoleIcon(currentUser.role)}
+              {isSupabaseConfigured ? (
+                <AccountButton />
+              ) : (
               <select
                 value={currentUser.role}
                 onChange={handleRoleChange}
@@ -145,6 +150,7 @@ export const TopBar: React.FC<{ onOpenNavigation?: () => void }> = ({ onOpenNavi
                   Attendee
                 </option>
               </select>
+              )}
             </div>
           </div>
         </div>

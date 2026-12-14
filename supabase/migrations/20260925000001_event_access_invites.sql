@@ -14,4 +14,5 @@ CREATE TABLE IF NOT EXISTS public.event_access_invites (
 
 CREATE INDEX IF NOT EXISTS idx_event_access_invites_event ON public.event_access_invites (event_id, status);
 ALTER TABLE public.event_access_invites ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Current app access to event access invites" ON public.event_access_invites;
 CREATE POLICY "Current app access to event access invites" ON public.event_access_invites FOR ALL USING (true) WITH CHECK (true);

@@ -2,6 +2,7 @@
 import React from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAppStore } from '@/lib/store';
+import { isSupabaseConfigured } from '@/lib/supabase';
 import { UserRole } from '@/types/database';
 
 interface RoleRouteGuardProps {
@@ -20,10 +21,17 @@ export const RoleRouteGuard: React.FC<RoleRouteGuardProps> = ({
     attendee: '/app',
   },
 }) => {
-  const { currentUser } = useAppStore();
+  const { currentUser, isAuthenticated } = useAppStore();
   const location = useLocation();
 
-  const role = currentUser?.role || 'super_admin';
+  // With a real database, staff areas require a real signed-in profile. The
+  // role comes from the server profile; row level security is the actual
+  // enforcement, this guard only keeps people out of screens they can't use.
+  if (isSupabaseConfigured && !isAuthenticated) {
+    return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
+  }
+
+  const role = currentUser?.role || (isSupabaseConfigured ? 'attendee' : 'super_admin');
 
   if (allowedRoles && !allowedRoles.includes(role)) {
     const target = redirectMap[role] || '/dashboard';

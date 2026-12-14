@@ -1,6 +1,7 @@
 // src/routes/auth/Login.tsx
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { isSupabaseConfigured } from '@/lib/supabase';
 import { useAppStore } from '@/lib/store';
 import { supabaseService } from '@/lib/supabaseService';
 import { Button } from '@/components/ui/Button';
@@ -11,9 +12,10 @@ import { ArrowRight, Shield, Lock, Mail, CheckCircle2 } from 'lucide-react';
 
 export const Login: React.FC = () => {
   const navigate = useNavigate();
-  const { users, setCurrentUser } = useAppStore();
-  const [email, setEmail] = useState('admin@antigravity.ke');
-  const [password, setPassword] = useState('Demo2026!');
+  const [searchParams] = useSearchParams();
+  const { users, setCurrentUser, initData } = useAppStore();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -30,15 +32,18 @@ export const Login: React.FC = () => {
     }
     await supabaseService.acceptMyEventAccessInvites();
     const profile = await supabaseService.getAuthenticatedProfile();
-    const match = profile || users.find((u) => u.email === email);
-    if (!match) {
-      setErrorMessage('Your account is authenticated, but its organisation profile is still being prepared. Please try again in a moment.');
+    if (!profile) {
+      setErrorMessage('Your account is signed in, but its profile is still being prepared. Please try again in a moment.');
       setIsLoading(false);
       return;
     }
-    setCurrentUser(match);
+    // Reload everything as this person, so row level security scopes the data.
+    useAppStore.setState({ isLoadingInitialData: true });
+    await initData();
     setIsLoading(false);
-    navigate('/dashboard');
+    const next = searchParams.get('next');
+    const home = profile.role === 'attendee' ? '/app' : ['security', 'medical'].includes(profile.role) ? '/field' : '/dashboard';
+    navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : home);
   };
 
   const handleQuickDemoSwitch = (roleEmail: string) => {
@@ -103,10 +108,10 @@ export const Login: React.FC = () => {
           </form>
 
           {/* Role switcher from real database users */}
-          {users.length > 0 && (
+          {!isSupabaseConfigured && users.length > 0 && (
             <div className="pt-3 border-t border-ag-border space-y-2">
               <div className="text-[10px] font-mono uppercase tracking-wider text-ag-text-muted text-center">
-                Switch Role Profiles
+                Demo mode · switch role
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 {users.slice(0, 4).map((u) => (
@@ -130,6 +135,12 @@ export const Login: React.FC = () => {
           <Link to="/register" className="text-ag-blue hover:underline">
             Register Organization
           </Link>
+          <div className="mt-2">
+            <span>Buying tickets? </span>
+            <Link to="/register?type=attendee" className="text-ag-blue hover:underline">
+              Create a guest account
+            </Link>
+          </div>
         </div>
       </div>
     </div>

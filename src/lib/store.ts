@@ -40,6 +40,8 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 interface AppState {
   // Loading & Connection state
   isLoadingInitialData: boolean;
+  isAuthenticated: boolean;
+  signOut: () => Promise<void>;
   isSupabaseConnected: boolean;
   initData: () => Promise<void>;
 
@@ -156,9 +158,23 @@ interface AppState {
   runSimulationTick: () => void;
 }
 
+const GUEST_ATTENDEE: User = {
+  id: '',
+  organization_id: '',
+  full_name: 'Guest',
+  email: '',
+  role: 'attendee',
+  created_at: new Date().toISOString(),
+};
+
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([promise, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   isLoadingInitialData: true,
   isSupabaseConnected: false,
+  isAuthenticated: false,
 
   // Clean empty initial state
   currentUser: {
@@ -166,7 +182,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     organization_id: '',
     full_name: 'Guest User',
     email: 'guest@antigravity.ke',
-    role: 'super_admin',
+    role: isSupabaseConfigured ? 'attendee' : 'super_admin',
     created_at: new Date().toISOString(),
   },
   currentOrg: {
@@ -215,7 +231,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     try {
-      const res = await supabaseService.fetchInitialDataset();
+      // Who is signed in decides what row level security returns. Both calls
+      // are time-boxed so a slow or blocked network can never freeze the app.
+      const profile = await withTimeout(supabaseService.getAuthenticatedProfile(), 8000, null);
+      const res = await withTimeout(supabaseService.fetchInitialDataset(), 15000, { success: false });
       if (res.success && res.data) {
         const d = res.data;
         const DEFAULT_STADIUM_ZONES: VenueZone[] = [
@@ -293,20 +312,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         });
 
         const firstEventId = populatedEvents[0]?.id || '';
-        const firstUser = d.users[0] || {
-          id: '01111111-1111-1111-1111-111111111111',
-          organization_id: d.organizations[0]?.id || 'a1111111-1111-1111-1111-111111111111',
-          full_name: 'Brian Ochieng (Admin)',
-          email: 'admin@antigravity.ke',
-          role: 'super_admin' as const,
-          created_at: new Date().toISOString(),
-        };
+        const signedInUser: User = profile || GUEST_ATTENDEE;
 
         const liveEvent = populatedEvents.find((e) => e.status === 'live');
 
         set({
           isLoadingInitialData: false,
           isSupabaseConnected: true,
+          isAuthenticated: Boolean(profile),
           currentOrg: d.organizations[0] || {
             id: 'a1111111-1111-1111-1111-111111111111',
             name: 'Pulse Events Kenya',
@@ -315,12 +328,12 @@ export const useAppStore = create<AppState>((set, get) => ({
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           },
-          users: d.users && d.users.length > 0 ? d.users : [firstUser],
-          currentUser: firstUser,
+          users: d.users || [],
+          currentUser: signedInUser,
           venues: populatedVenues,
           events: populatedEvents,
           activeEventId: liveEvent?.id || firstEventId,
-          isSimulationActive: Boolean(liveEvent),
+          isSimulationActive: false,
           tickets: d.tickets,
           densityReadings: d.densityReadings,
           incidents: d.incidents,
@@ -439,7 +452,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setCurrentUser: (user) => set({ currentUser: user }),
-  setUserRole: (role) => set((state) => ({ currentUser: { ...state.currentUser, role } })),
+  signOut: async () => {
+    await supabaseService.signOut();
+    set({ isAuthenticated: false, currentUser: GUEST_ATTENDEE, isLoadingInitialData: true });
+    await get().initData();
+  },
+  // Demo mode only: with a real database the role comes from the server profile.
+  setUserRole: (role) => {
+    if (get().isSupabaseConnected) return;
+    set((state) => ({ currentUser: { ...state.currentUser, role } }));
+  },
   setActiveEventId: (eventId) => set({ activeEventId: eventId }),
   setSelectedZoneId: (zoneId) => set({ selectedZoneId: zoneId }),
   toggleSimulation: () => set((state) => ({ isSimulationActive: !state.isSimulationActive })),
@@ -449,6 +471,31 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   processGateScan: async ({ ticketId, gateId, qrHash, staffId, direction }) => {
     const { tickets, events, activeEventId, isSupabaseConnected } = get();
+
+    if (isSupabaseConnected) {
+      // The database is the single source of truth: it checks the signature,
+      // that this user may scan for the event, capacity and single use.
+      const res = await supabaseService.scanTicket(ticketId, qrHash, gateId, direction);
+      if (res.success) soundManager.playScanSuccess();
+      else soundManager.playScanError();
+      const existing = tickets.find((t) => t.id === ticketId);
+      if (res.success) {
+        const now = new Date().toISOString();
+        set((state) => ({
+          tickets: state.tickets.map((t) =>
+            t.id === ticketId
+              ? { ...t, status: direction === 'in' ? 'scanned' : 'valid', scanned_at: direction === 'in' ? now : undefined, gate_id: gateId }
+              : t
+          ),
+          events: state.events.map((e) =>
+            e.id === (existing?.event_id || activeEventId) && typeof res.attendance === 'number'
+              ? { ...e, current_attendance: res.attendance }
+              : e
+          ),
+        }));
+      }
+      return { success: res.success, reason: res.reason, message: res.message, ticket: existing };
+    }
 
     const ticket = tickets.find((t) => t.id === ticketId);
 
@@ -509,11 +556,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       direction,
       scanned_at: now,
     };
-
-    if (isSupabaseConnected) {
-      supabaseService.updateTicketStatus(ticket.id, 'scanned', gateId, staffId);
-      supabaseService.insertGateScan(newGateScan);
-    }
 
     soundManager.playScanSuccess();
 
@@ -892,6 +934,26 @@ export const useAppStore = create<AppState>((set, get) => ({
     const activeEvent = get().events.find((e) => e.id === eventId) || get().events[0];
     if (!activeEvent) throw new Error('Event not found');
 
+    if (get().isSupabaseConnected) {
+      if (!get().isAuthenticated) throw new Error('Please sign in to buy a ticket.');
+      let ticket: Ticket | null;
+      if (price <= 0) {
+        ticket = await supabaseService.claimFreeTicket(eventId, tier);
+      } else {
+        const intent = await supabaseService.startMpesaPayment({ eventId, purpose: 'ticket', tier, phone: mpesaPhone });
+        const result: any = await supabaseService.waitForPayment(intent.id);
+        if (result.status !== 'paid' || !result.ticket_id) {
+          soundManager.playScanError();
+          throw new Error(result.result_desc || 'M-Pesa payment was not completed.');
+        }
+        ticket = await supabaseService.fetchTicket(result.ticket_id);
+      }
+      if (!ticket) throw new Error('Payment received. Your ticket will appear in a moment.');
+      soundManager.playScanSuccess();
+      set((state) => ({ tickets: [ticket as Ticket, ...state.tickets.filter((t) => t.id !== ticket!.id)] }));
+      return { success: true, ticket };
+    }
+
     const mpesaRes = await triggerMpesaSTKPush({
       phoneNumber: mpesaPhone,
       amount: price,
@@ -921,10 +983,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       mpesa_transaction_id: mpesaRes.receiptNumber,
     };
 
-    if (get().isSupabaseConnected) {
-      supabaseService.insertTicket(newTicket);
-    }
-
     soundManager.playScanSuccess();
 
     set((state) => ({
@@ -947,6 +1005,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     const user = get().currentUser;
     const activeEvent = get().events.find((e) => e.id === get().activeEventId) || get().events[0];
     if (!activeEvent) throw new Error('No active event for wallet top-up');
+
+    if (get().isSupabaseConnected) {
+      if (!get().isAuthenticated) throw new Error('Please sign in to top up.');
+      const intent = await supabaseService.startMpesaPayment({ eventId: activeEvent.id, purpose: 'wallet_topup', amount, phone: mpesaPhone });
+      const result: any = await supabaseService.waitForPayment(intent.id);
+      if (result.status !== 'paid') throw new Error(result.result_desc || 'M-Pesa payment was not completed.');
+      const { wallets, transactions } = await supabaseService.fetchMyWallets();
+      const mine = wallets.find((w) => w.event_id === activeEvent.id && w.user_id === user.id);
+      set((state) => ({
+        wallets: mine ? { ...state.wallets, [user.id]: mine } : state.wallets,
+        transactions,
+      }));
+      return { success: true, newBalance: Number(mine?.balance || 0) };
+    }
 
     const result = await triggerMpesaSTKPush({
       phoneNumber: mpesaPhone,
@@ -988,11 +1060,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       created_at: new Date().toISOString(),
     };
 
-    if (get().isSupabaseConnected) {
-      supabaseService.upsertWallet(updatedWallet);
-      supabaseService.insertTransaction(newTx);
-    }
-
     set((state) => ({
       wallets: { ...state.wallets, [user.id]: updatedWallet },
       transactions: [newTx, ...state.transactions],
@@ -1005,6 +1072,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     const user = get().currentUser;
     const activeEvent = get().events.find((e) => e.id === get().activeEventId) || get().events[0];
     if (!activeEvent) throw new Error('No active event');
+
+    if (get().isSupabaseConnected) {
+      const res = await supabaseService.walletPurchase(activeEvent.id, amount, description, vendorZoneId);
+      if (!res.success) {
+        soundManager.playScanError();
+        throw new Error('Insufficient wallet balance. Please top up via M-Pesa.');
+      }
+      const { wallets, transactions } = await supabaseService.fetchMyWallets();
+      const mine = wallets.find((w) => w.event_id === activeEvent.id && w.user_id === user.id);
+      soundManager.playScanSuccess();
+      set((state) => ({ wallets: mine ? { ...state.wallets, [user.id]: mine } : state.wallets, transactions }));
+      return { success: true };
+    }
 
     const currentWallet = get().wallets[user.id];
 
@@ -1029,11 +1109,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       description,
       created_at: new Date().toISOString(),
     };
-
-    if (get().isSupabaseConnected) {
-      supabaseService.upsertWallet(updatedWallet);
-      supabaseService.insertTransaction(newTx);
-    }
 
     soundManager.playScanSuccess();
     set((state) => ({
@@ -1107,7 +1182,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   runSimulationTick: () => {
-    if (!get().isSimulationActive) return;
+    // Never invent crowd data against a real database: live readings must
+    // come from gate scans, stewards or sensors.
+    if (!get().isSimulationActive || get().isSupabaseConnected) return;
 
     const { events, activeEventId, densityReadings, simulationTicks, isSupabaseConnected } = get();
     if (events.length === 0 || densityReadings.length === 0) return;

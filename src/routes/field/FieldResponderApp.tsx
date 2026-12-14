@@ -1,5 +1,7 @@
 // src/routes/field/FieldResponderApp.tsx
 import React, { useState, useEffect } from 'react';
+import { AccountButton } from '@/components/auth/AccountButton';
+import { isSupabaseConfigured } from '@/lib/supabase';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAppStore } from '@/lib/store';
 import { AntigravityLogo } from '@/components/ui/AntigravityLogo';
@@ -205,6 +207,9 @@ export const FieldResponderApp: React.FC = () => {
 
             {/* Role Switcher */}
             <div className="flex items-center pl-2 border-l border-ag-border">
+              {isSupabaseConfigured ? (
+                <AccountButton />
+              ) : (
               <select
                 value={currentUser.role}
                 onChange={handleRoleChange}
@@ -217,6 +222,7 @@ export const FieldResponderApp: React.FC = () => {
                 <option value="medical">Medical</option>
                 <option value="attendee">Attendee</option>
               </select>
+              )}
             </div>
           </div>
         </header>

@@ -1,7 +1,13 @@
 // src/lib/qr.ts
-// Cryptographic device-bound QR ticket generator & validator
+// QR helpers.
+//
+// With a real database, a ticket's qr_code_hash is an HMAC computed inside
+// Postgres with a key the browser never sees (see the security_lockdown
+// migration), and scan_ticket() verifies it. The hashing below only powers the
+// offline demo mode; anything in a browser bundle is public, so it is not a
+// security boundary.
 
-const SECRET_SALT = 'antigravity_nairobi_ke_secure_salt_2026';
+const SECRET_SALT = 'demo-mode-only';
 
 export async function generateSHA256Hash(message: string): Promise<string> {
   if (typeof window !== 'undefined' && window.crypto && window.crypto.subtle) {

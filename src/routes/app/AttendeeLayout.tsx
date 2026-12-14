@@ -1,5 +1,7 @@
 // src/routes/app/AttendeeLayout.tsx
 import React from 'react';
+import { AccountButton } from '@/components/auth/AccountButton';
+import { isSupabaseConfigured } from '@/lib/supabase';
 import { Outlet, NavLink, Link, useNavigate } from 'react-router-dom';
 import { AntigravityLogo } from '@/components/ui/AntigravityLogo';
 import { useAppStore } from '@/lib/store';
@@ -39,6 +41,9 @@ export const AttendeeLayout: React.FC = () => {
               </div>
             </div>
 
+            {isSupabaseConfigured ? (
+              <AccountButton />
+            ) : (
             <select
               value={currentUser.role}
               onChange={handleRoleChange}
@@ -51,6 +56,7 @@ export const AttendeeLayout: React.FC = () => {
               <option value="medical">Medical</option>
               <option value="attendee">Attendee</option>
             </select>
+            )}
           </div>
         </header>
 

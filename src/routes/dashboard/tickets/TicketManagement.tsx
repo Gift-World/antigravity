@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { createTicketQRPayload } from '@/lib/qr';
+import { supabaseService } from '@/lib/supabaseService';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Ticket as TicketIcon,
@@ -46,6 +47,17 @@ export const TicketManagement: React.FC = () => {
 
   const handleBulkGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (useAppStore.getState().isSupabaseConnected) {
+      if (!activeEvent) return;
+      try {
+        const issued = await supabaseService.issueComplimentaryTickets(activeEvent.id, bulkTier, bulkCount);
+        useAppStore.setState((state) => ({ tickets: [...issued, ...state.tickets] }));
+        setIsBulkModalOpen(false);
+      } catch (err: any) {
+        alert(err.message || 'Could not issue tickets. Only event managers can issue complimentary passes.');
+      }
+      return;
+    }
     const newTickets: Ticket[] = [];
     for (let i = 0; i < Math.min(bulkCount, 50); i++) {
       const tId = `t_${Date.now()}_${i}`;

@@ -1,56 +1,43 @@
 // supabase/functions/send-attendee-alert/index.ts
-// Broadcasts high-priority push/in-app alert to attendees in a specific zone or entire stadium
+// Broadcasts an alert to attendees in a zone or the whole venue. Runs as the
+// caller: row level security only lets event operators raise alerts.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { callerClient, corsHeaders, json } from "../_shared/http.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+const SEVERITIES = ["info", "warning", "critical"];
+const AUDIENCES = ["organizer", "security", "medical", "attendees_zone", "attendees_all", "all"];
 
 serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
-  }
-
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
-    const supabaseClient = createClient(
-      Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
-    );
+    const caller = await callerClient(req);
+    if (caller instanceof Response) return caller;
 
     const { eventId, zoneId, message, severity = "warning", targetAudience = "attendees_zone" } = await req.json();
-
-    if (!eventId || !message) {
-      return new Response(JSON.stringify({ error: "eventId and message are required" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    if (!eventId || typeof message !== "string" || !message.trim()) {
+      return json({ error: "eventId and message are required" }, 400);
+    }
+    if (!SEVERITIES.includes(severity) || !AUDIENCES.includes(targetAudience) || message.length > 500) {
+      return json({ error: "invalid alert" }, 400);
     }
 
-    const { data: alert, error } = await supabaseClient
+    const { data: alert, error } = await caller.client
       .from("alerts")
       .insert({
         event_id: eventId,
         zone_id: zoneId || null,
-        message,
+        alert_type: "custom",
+        message: message.trim(),
         severity,
         target_audience: targetAudience,
         auto_generated: false,
       })
       .select()
       .single();
+    if (error) return json({ success: false, error: "Not allowed to alert this event" }, 403);
 
-    if (error) throw error;
-
-    return new Response(
-      JSON.stringify({ success: true, alert, dispatched_to: targetAudience }),
-      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
-  } catch (err: any) {
-    return new Response(
-      JSON.stringify({ success: false, error: err.message }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return json({ success: true, alert, dispatched_to: targetAudience });
+  } catch (err) {
+    return json({ success: false, error: (err as Error).message }, 500);
   }
 });

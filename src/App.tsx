@@ -1,6 +1,6 @@
 // src/App.tsx
 import React, { useEffect } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAppStore } from '@/lib/store';
 import { CleanLandingPage } from '@/routes/CleanLandingPage';
 import { Login } from '@/routes/auth/Login';
@@ -30,12 +30,15 @@ import { Loader2, Info } from 'lucide-react';
 
 export const App: React.FC = () => {
   const { initData, isLoadingInitialData, isSupabaseConnected } = useAppStore();
+  const location = useLocation();
+  // Marketing and auth pages never wait on the database.
+  const isPublicPage = ['/', '/login', '/register'].includes(location.pathname);
 
   useEffect(() => {
     initData();
   }, [initData]);
 
-  if (isLoadingInitialData) {
+  if (isLoadingInitialData && !isPublicPage) {
     return (
       <div className="h-screen w-screen bg-ag-black flex flex-col items-center justify-center text-white space-y-4 font-sans">
         <div className="w-12 h-12 rounded-2xl bg-ag-surface border border-ag-border flex items-center justify-center shadow-2xl">
@@ -56,7 +59,7 @@ export const App: React.FC = () => {
   return (
     <>
       {/* Offline Demo Mode Notification Banner if Supabase is offline */}
-      {!isSupabaseConnected && (
+      {!isSupabaseConnected && !isPublicPage && !isLoadingInitialData && (
         <div className="bg-ag-yellow-dim/80 border-b border-ag-yellow/30 text-ag-yellow text-[11px] font-mono py-1 px-4 text-center z-50 flex items-center justify-center gap-2">
           <Info className="w-3.5 h-3.5" />
           <span>Running in demo mode — no database connected</span>
@@ -71,8 +74,16 @@ export const App: React.FC = () => {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
 
-        {/* Gate Scanner Mobile Tool */}
-        <Route path="/scanner" element={<ScannerApp />} />
+        {/* Gate Scanner Mobile Tool (staff only) */}
+        <Route
+          element={
+            <RoleRouteGuard
+              allowedRoles={['security', 'medical', 'super_admin', 'org_admin', 'event_manager']}
+            />
+          }
+        >
+          <Route path="/scanner" element={<ScannerApp />} />
+        </Route>
 
         {/* Field Responder Mobile App (Security & Medical Patrols) */}
         <Route

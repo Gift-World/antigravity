@@ -51,6 +51,14 @@ export interface SupabaseDataset {
   eventIntegrations: EventIntegration[];
 }
 
+export interface ScanResult {
+  success: boolean;
+  reason?: string;
+  message: string;
+  tier?: string;
+  attendance?: number;
+}
+
 export const supabaseService = {
   // --- AUTHENTICATION ---
   async signIn(email: string, password: string) {
@@ -64,7 +72,7 @@ export const supabaseService = {
     }
   },
 
-  async signUp(email: string, password: string, fullName: string, orgName?: string) {
+  async signUp(email: string, password: string, fullName: string, orgName?: string, accountType: 'organiser' | 'attendee' = 'organiser') {
     try {
       const { data, error } = await supabase.auth.signUp({
         email,
@@ -73,6 +81,7 @@ export const supabaseService = {
           data: {
             full_name: fullName,
             org_name: orgName,
+            account_type: accountType,
           },
         },
       });
@@ -109,7 +118,102 @@ export const supabaseService = {
     }
   },
 
+  async signOut() {
+    try { await supabase.auth.signOut(); } catch (err) {}
+  },
+
+  // --- SECURE SERVER OPERATIONS (authorisation enforced in the database) ---
+
+  /** Gate scan. The database verifies the QR signature, that this user is
+   * staff for the event, venue capacity and single use, in one transaction. */
+  async scanTicket(ticketId: string, signature: string, gateId: string, direction: 'in' | 'out') {
+    const { data, error } = await supabase.rpc('scan_ticket', {
+      p_ticket_id: ticketId,
+      p_signature: signature,
+      p_gate_id: gateId,
+      p_direction: direction,
+    });
+    if (error) {
+      return { success: false, reason: 'error', message: error.message } as ScanResult;
+    }
+    return data as ScanResult;
+  },
+
+  /** Starts an M-Pesa STK push. The server sets the amount for tickets. */
+  async startMpesaPayment(body: { eventId: string; purpose: 'ticket' | 'wallet_topup'; tier?: string; amount?: number; phone: string }) {
+    const { data, error } = await supabase.functions.invoke('mpesa-stk-push', { body });
+    if (error) {
+      let message = error.message;
+      try { message = (await (error as any).context?.json())?.error || message; } catch (e) {}
+      throw new Error(message);
+    }
+    if (!data?.success) throw new Error(data?.error || 'M-Pesa request failed');
+    return data.intent as { id: string; amount: number; status: string };
+  },
+
+  /** Waits for Safaricom's callback to settle a payment (PIN entry ~10–60s). */
+  async waitForPayment(intentId: string, timeoutMs = 120000) {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+      const { data } = await supabase
+        .from('payment_intents')
+        .select('id, status, result_desc, ticket_id, mpesa_receipt')
+        .eq('id', intentId)
+        .maybeSingle();
+      if (data && data.status !== 'pending') return data;
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+    return { id: intentId, status: 'timeout', result_desc: 'No confirmation yet. If you paid, your ticket will appear shortly.' };
+  },
+
+  async claimFreeTicket(eventId: string, tier: string): Promise<Ticket> {
+    const { data, error } = await supabase.rpc('claim_free_ticket', { p_event_id: eventId, p_tier: tier });
+    if (error) throw new Error(error.message);
+    return data as Ticket;
+  },
+
+  async walletPurchase(eventId: string, amount: number, description: string, vendorZoneId?: string) {
+    const { data, error } = await supabase.rpc('wallet_purchase', {
+      p_event_id: eventId,
+      p_amount: amount,
+      p_description: description,
+      p_vendor_zone_id: vendorZoneId || null,
+    });
+    if (error) throw new Error(error.message);
+    return data as { success: boolean; balance?: number; reason?: string };
+  },
+
+  /** Complimentary / door tickets. RLS allows this only for event managers;
+   * the database signs each ticket's QR code itself. */
+  async issueComplimentaryTickets(eventId: string, tier: string, count: number): Promise<Ticket[]> {
+    const rows = Array.from({ length: Math.min(Math.max(count, 1), 200) }, () => ({
+      event_id: eventId,
+      tier,
+      price: 0,
+      qr_code_hash: 'server-signed',
+      status: 'valid',
+    }));
+    const { data, error } = await supabase.from('tickets').insert(rows).select('*');
+    if (error) throw new Error(error.message);
+    return (data as Ticket[]) || [];
+  },
+
+  async fetchTicket(ticketId: string): Promise<Ticket | null> {
+    const { data } = await supabase.from('tickets').select('*').eq('id', ticketId).maybeSingle();
+    return (data as Ticket) || null;
+  },
+
+  async fetchMyWallets(): Promise<{ wallets: CashlessWallet[]; transactions: Transaction[] }> {
+    const [w, t] = await Promise.all([
+      supabase.from('cashless_wallets').select('*'),
+      supabase.from('transactions').select('*').order('created_at', { ascending: false }).limit(200),
+    ]);
+    return { wallets: (w.data as CashlessWallet[]) || [], transactions: (t.data as Transaction[]) || [] };
+  },
+
   // --- INITIAL FULL DATASET FETCH ---
+  // Row level security scopes every query to what the signed-in person may
+  // see; a visitor who is not signed in only receives public events/venues.
   async fetchInitialDataset(): Promise<{ success: boolean; data?: SupabaseDataset }> {
     try {
       const [
@@ -140,12 +244,12 @@ export const supabaseService = {
         supabase.from('venues').select('*'),
         supabase.from('venue_zones').select('*'),
         supabase.from('events').select('*'),
-        supabase.from('tickets').select('*'),
-        supabase.from('zone_density_readings').select('*').order('timestamp', { ascending: false }),
-        supabase.from('incidents').select('*').order('created_at', { ascending: false }),
-        supabase.from('alerts').select('*').order('created_at', { ascending: false }),
+        supabase.from('tickets').select('*').order('purchased_at', { ascending: false }).limit(5000),
+        supabase.from('zone_density_readings').select('*').order('timestamp', { ascending: false }).limit(1000),
+        supabase.from('incidents').select('*').order('created_at', { ascending: false }).limit(500),
+        supabase.from('alerts').select('*').order('created_at', { ascending: false }).limit(300),
         supabase.from('cashless_wallets').select('*'),
-        supabase.from('transactions').select('*').order('created_at', { ascending: false }),
+        supabase.from('transactions').select('*').order('created_at', { ascending: false }).limit(500),
         supabase.from('event_tasks').select('*').order('due_at', { ascending: true }),
         supabase.from('event_suppliers').select('*').order('created_at', { ascending: false }),
         supabase.from('event_budget_lines').select('*').order('created_at', { ascending: true }),

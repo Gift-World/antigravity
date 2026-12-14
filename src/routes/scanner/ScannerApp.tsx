@@ -97,7 +97,17 @@ export const ScannerApp: React.FC = () => {
         setScanResult({
           status: 'error',
           ticket: res.ticket,
-          reason: res.reason === 'already_scanned' ? 'Already Used' : 'Denied',
+          reason:
+            ({
+              already_scanned: 'Already Used',
+              capacity_locked: 'Venue Full: Hold Entry',
+              invalid_hash: 'Counterfeit',
+              forbidden: 'Not Authorised',
+              revoked: 'Revoked',
+              wrong_gate: 'Wrong Venue',
+              event_closed: 'Event Closed',
+              not_found: 'Unknown Ticket',
+            } as Record<string, string>)[res.reason || ''] || 'Denied',
           message: res.message,
         });
       }
