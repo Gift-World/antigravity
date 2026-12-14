@@ -17,16 +17,13 @@ export const GateFlowChart: React.FC = () => {
   const { scansPerMinuteByGate, events, activeEventId } = useAppStore();
   const activeEvent = events.find((e) => e.id === activeEventId) || events[0];
 
-  // Specific 4 gates: Gate A, Gate B, Gate C, Gate D
-  const gatesConfig = [
-    { id: 'c1111111-1111-1111-1111-111111111111', name: 'Gate A (North)' },
-    { id: 'c2222222-2222-2222-2222-222222222222', name: 'Gate B (East)' },
-    { id: 'c3333333-3333-3333-3333-333333333333', name: 'Gate C (South)' },
-    { id: 'c4444444-4444-4444-4444-444444444444', name: 'Gate D (VIP)' },
-  ];
+  // Every entry/exit gate of this event's venue.
+  const gatesConfig = (activeEvent?.venue?.zones || [])
+    .filter((z) => z.zone_type === 'entry_gate' || z.zone_type === 'exit_gate')
+    .map((z) => ({ id: z.id, name: z.name.replace(/\s*\(.*\)\s*/, '') || z.name }));
 
   const chartData = gatesConfig.map((gate) => {
-    const rates = scansPerMinuteByGate[gate.id] || { in: 38, out: 4 };
+    const rates = scansPerMinuteByGate[gate.id] || { in: 0, out: 0 };
     const isBottleneck = rates.in > 55;
 
     return {

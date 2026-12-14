@@ -5,37 +5,44 @@ export default {
   theme: {
     extend: {
       colors: {
+        // Antigravity design tokens.
+        // Neutral by default; colour only ever means STATE:
+        //   green = calm, yellow/orange = watch, red = act now.
+        // Blue is the one interactive accent (buttons, links, selection).
         ag: {
-          black: '#0A0A0F',
-          surface: '#12121A',
-          'surface-hover': '#1A1A25',
-          border: '#2A2A35',
-          'text-primary': '#E8E8ED',
-          'text-secondary': '#8888A0',
-          'text-muted': '#55556A',
-          green: '#00E676',
-          'green-dim': 'rgba(0, 230, 118, 0.12)',
-          yellow: '#FFD740',
-          'yellow-dim': 'rgba(255, 215, 64, 0.12)',
-          orange: '#FF9100',
-          'orange-dim': 'rgba(255, 145, 0, 0.12)',
-          red: '#FF1744',
-          'red-dim': 'rgba(255, 23, 68, 0.12)',
-          blue: '#448AFF',
-          'blue-dim': 'rgba(68, 138, 255, 0.12)',
-          purple: '#B388FF',
-          'purple-dim': 'rgba(179, 136, 255, 0.12)',
+          black: '#0B0D10',
+          surface: '#12151A',
+          'surface-hover': '#1A1F27',
+          border: '#232932',
+          'text-primary': '#E8EAED',
+          'text-secondary': '#A3ACB7',
+          'text-muted': '#7E8794',
+          green: '#3FB27F',
+          'green-dim': 'rgba(63, 178, 127, 0.12)',
+          yellow: '#F2A93B',
+          'yellow-dim': 'rgba(242, 169, 59, 0.12)',
+          orange: '#F08A3B',
+          'orange-dim': 'rgba(240, 138, 59, 0.12)',
+          red: '#F0524F',
+          'red-dim': 'rgba(240, 82, 79, 0.14)',
+          blue: '#4C8DFF',
+          'blue-dim': 'rgba(76, 141, 255, 0.12)',
+          purple: '#A3ACB7',
+          'purple-dim': 'rgba(163, 172, 183, 0.10)',
         },
       },
       fontFamily: {
-        display: ['"Space Grotesk"', 'sans-serif'],
-        sans: ['Inter', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'monospace'],
+        // One family everywhere (Geist). "mono" stays as a name so existing classes
+        // keep working, but renders Geist with tabular figures (see index.css).
+        display: ['Geist', 'system-ui', 'sans-serif'],
+        sans: ['Geist', 'system-ui', 'sans-serif'],
+        mono: ['Geist', 'system-ui', 'sans-serif'],
       },
       backgroundImage: {
-        'brand-gradient': 'linear-gradient(135deg, #448AFF 0%, #00E676 100%)',
-        'danger-gradient': 'linear-gradient(135deg, #FF1744 0%, #FF9100 100%)',
-        'card-gradient': 'linear-gradient(180deg, rgba(26, 26, 37, 0.6) 0%, rgba(18, 18, 26, 0.8) 100%)',
+        // Gradients retired: solid fills only.
+        'brand-gradient': 'linear-gradient(#4C8DFF, #4C8DFF)',
+        'danger-gradient': 'linear-gradient(#F0524F, #F0524F)',
+        'card-gradient': 'linear-gradient(#12151A, #12151A)',
       },
       animation: {
         'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',

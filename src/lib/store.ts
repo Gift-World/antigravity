@@ -35,11 +35,14 @@ import { soundManager } from '@/lib/audio';
 import { createTicketQRPayload, getDeviceFingerprint } from '@/lib/qr';
 import { triggerMpesaSTKPush } from '@/lib/mpesa';
 import { supabaseService } from '@/lib/supabaseService';
+import { buildDemoDataset } from '@/lib/demoData';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 
 interface AppState {
   // Loading & Connection state
   isLoadingInitialData: boolean;
+  isAuthenticated: boolean;
+  signOut: () => Promise<void>;
   isSupabaseConnected: boolean;
   initData: () => Promise<void>;
 
@@ -156,9 +159,23 @@ interface AppState {
   runSimulationTick: () => void;
 }
 
+const GUEST_ATTENDEE: User = {
+  id: '',
+  organization_id: '',
+  full_name: 'Guest',
+  email: '',
+  role: 'attendee',
+  created_at: new Date().toISOString(),
+};
+
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([promise, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   isLoadingInitialData: true,
   isSupabaseConnected: false,
+  isAuthenticated: false,
 
   // Clean empty initial state
   currentUser: {
@@ -166,7 +183,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     organization_id: '',
     full_name: 'Guest User',
     email: 'guest@antigravity.ke',
-    role: 'super_admin',
+    role: isSupabaseConfigured ? 'attendee' : 'super_admin',
     created_at: new Date().toISOString(),
   },
   currentOrg: {
@@ -211,11 +228,39 @@ export const useAppStore = create<AppState>((set, get) => ({
   // Initial Data Fetcher from Supabase (with Realtime multi-browser sync)
   initData: async () => {
     if (!isSupabaseConfigured) {
-      set({ isLoadingInitialData: false, isSupabaseConnected: false });
+      // Demo mode: a realistic live event so the product can be explored.
+      const demo = buildDemoDataset();
+      set({
+        isLoadingInitialData: false,
+        isSupabaseConnected: false,
+        isAuthenticated: false,
+        currentOrg: demo.organization,
+        users: demo.users,
+        currentUser: demo.currentUser,
+        venues: demo.venues,
+        events: demo.events,
+        activeEventId: demo.activeEventId,
+        tickets: demo.tickets,
+        densityReadings: demo.densityReadings,
+        incidents: demo.incidents,
+        alerts: demo.alerts,
+        wallets: demo.wallets,
+        transactions: demo.transactions,
+        eventTasks: demo.eventTasks,
+        eventSuppliers: demo.eventSuppliers,
+        eventBudgetLines: demo.eventBudgetLines,
+        eventPayments: demo.eventPayments,
+        readinessChecks: demo.readinessChecks,
+        scansPerMinuteByGate: demo.scansPerMinuteByGate,
+        isSimulationActive: true,
+      });
       return;
     }
     try {
-      const res = await supabaseService.fetchInitialDataset();
+      // Who is signed in decides what row level security returns. Both calls
+      // are time-boxed so a slow or blocked network can never freeze the app.
+      const profile = await withTimeout(supabaseService.getAuthenticatedProfile(), 8000, null);
+      const res = await withTimeout(supabaseService.fetchInitialDataset(Boolean(profile)), 15000, { success: false });
       if (res.success && res.data) {
         const d = res.data;
         const DEFAULT_STADIUM_ZONES: VenueZone[] = [
@@ -293,20 +338,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         });
 
         const firstEventId = populatedEvents[0]?.id || '';
-        const firstUser = d.users[0] || {
-          id: '01111111-1111-1111-1111-111111111111',
-          organization_id: d.organizations[0]?.id || 'a1111111-1111-1111-1111-111111111111',
-          full_name: 'Brian Ochieng (Admin)',
-          email: 'admin@antigravity.ke',
-          role: 'super_admin' as const,
-          created_at: new Date().toISOString(),
-        };
+        const signedInUser: User = profile || GUEST_ATTENDEE;
 
         const liveEvent = populatedEvents.find((e) => e.status === 'live');
 
         set({
           isLoadingInitialData: false,
           isSupabaseConnected: true,
+          isAuthenticated: Boolean(profile),
           currentOrg: d.organizations[0] || {
             id: 'a1111111-1111-1111-1111-111111111111',
             name: 'Pulse Events Kenya',
@@ -315,12 +354,12 @@ export const useAppStore = create<AppState>((set, get) => ({
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           },
-          users: d.users && d.users.length > 0 ? d.users : [firstUser],
-          currentUser: firstUser,
+          users: d.users || [],
+          currentUser: signedInUser,
           venues: populatedVenues,
           events: populatedEvents,
           activeEventId: liveEvent?.id || firstEventId,
-          isSimulationActive: Boolean(liveEvent),
+          isSimulationActive: false,
           tickets: d.tickets,
           densityReadings: d.densityReadings,
           incidents: d.incidents,
@@ -337,18 +376,23 @@ export const useAppStore = create<AppState>((set, get) => ({
           readinessChecks: d.readinessChecks,
           commandDecisions: d.commandDecisions,
           eventIntegrations: d.eventIntegrations,
-          scansPerMinuteByGate: {
-            'c1111111-1111-1111-1111-111111111111': { in: 48, out: 4 },
-            'c2222222-2222-2222-2222-222222222222': { in: 62, out: 7 },
-            'c3333333-3333-3333-3333-333333333333': { in: 34, out: 2 },
-            'c4444444-4444-4444-4444-444444444444': { in: 18, out: 1 },
-          },
+          scansPerMinuteByGate: {},
         });
 
         // Set up Realtime listeners to sync across all browsers
         supabaseService.subscribeToAllRealtime({
           onAlert: (newAlert) => {
-            get().triggerAlert(newAlert);
+            // Realtime delivery: show it, never re-insert it (that would echo
+            // back over realtime forever).
+            if (get().alerts.some((a) => a.id === newAlert.id)) return;
+            if (!get().isAudioMuted) {
+              if (newAlert.severity === 'critical') soundManager.playCriticalAlert();
+              else soundManager.playWarningAlert();
+            }
+            set((state) => ({
+              alerts: [newAlert, ...state.alerts],
+              criticalFlashAlert: newAlert.severity === 'critical' ? newAlert : state.criticalFlashAlert,
+            }));
           },
           onIncident: (updatedIncident) => {
             set((state) => {
@@ -364,10 +408,9 @@ export const useAppStore = create<AppState>((set, get) => ({
             });
           },
           onDensity: (newDensity) => {
+            // Keep a rolling history; the newest reading per zone wins on screen.
             set((state) => ({
-              densityReadings: state.densityReadings.map((r) =>
-                r.zone_id === newDensity.zone_id ? newDensity : r
-              ),
+              densityReadings: [newDensity, ...state.densityReadings].slice(0, 1000),
             }));
           },
           onGateScan: (newScan) => {
@@ -439,7 +482,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setCurrentUser: (user) => set({ currentUser: user }),
-  setUserRole: (role) => set((state) => ({ currentUser: { ...state.currentUser, role } })),
+  signOut: async () => {
+    await supabaseService.signOut();
+    set({ isAuthenticated: false, currentUser: GUEST_ATTENDEE, isLoadingInitialData: true });
+    await get().initData();
+  },
+  // Demo mode only: with a real database the role comes from the server profile.
+  setUserRole: (role) => {
+    if (get().isSupabaseConnected) return;
+    set((state) => ({ currentUser: { ...state.currentUser, role } }));
+  },
   setActiveEventId: (eventId) => set({ activeEventId: eventId }),
   setSelectedZoneId: (zoneId) => set({ selectedZoneId: zoneId }),
   toggleSimulation: () => set((state) => ({ isSimulationActive: !state.isSimulationActive })),
@@ -449,6 +501,31 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   processGateScan: async ({ ticketId, gateId, qrHash, staffId, direction }) => {
     const { tickets, events, activeEventId, isSupabaseConnected } = get();
+
+    if (isSupabaseConnected) {
+      // The database is the single source of truth: it checks the signature,
+      // that this user may scan for the event, capacity and single use.
+      const res = await supabaseService.scanTicket(ticketId, qrHash, gateId, direction);
+      if (res.success) soundManager.playScanSuccess();
+      else soundManager.playScanError();
+      const existing = tickets.find((t) => t.id === ticketId);
+      if (res.success) {
+        const now = new Date().toISOString();
+        set((state) => ({
+          tickets: state.tickets.map((t) =>
+            t.id === ticketId
+              ? { ...t, status: direction === 'in' ? 'scanned' : 'valid', scanned_at: direction === 'in' ? now : undefined, gate_id: gateId }
+              : t
+          ),
+          events: state.events.map((e) =>
+            e.id === (existing?.event_id || activeEventId) && typeof res.attendance === 'number'
+              ? { ...e, current_attendance: res.attendance }
+              : e
+          ),
+        }));
+      }
+      return { success: res.success, reason: res.reason, message: res.message, ticket: existing };
+    }
 
     const ticket = tickets.find((t) => t.id === ticketId);
 
@@ -510,11 +587,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       scanned_at: now,
     };
 
-    if (isSupabaseConnected) {
-      supabaseService.updateTicketStatus(ticket.id, 'scanned', gateId, staffId);
-      supabaseService.insertGateScan(newGateScan);
-    }
-
     soundManager.playScanSuccess();
 
     set((state) => ({
@@ -543,14 +615,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   triggerAlert: (alertData) => {
     const { isAudioMuted, isSupabaseConnected } = get();
 
+    // A real UUID up front, so the realtime echo of this insert is recognised
+    // as the same alert instead of being shown twice.
     const newAlert: Alert = {
       ...alertData,
-      id: `alert_${Date.now()}`,
+      id: crypto.randomUUID(),
       created_at: new Date().toISOString(),
     };
 
     if (isSupabaseConnected && !alertData.auto_generated) {
-      supabaseService.insertAlert(alertData);
+      supabaseService.insertAlert({ ...alertData, id: newAlert.id } as Alert);
     }
 
     if (!isAudioMuted) {
@@ -593,7 +667,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   createIncident: (incidentData) => {
     const newIncident: Incident = {
       ...incidentData,
-      id: `inc_${Date.now()}`,
+      id: crypto.randomUUID(),
       created_at: new Date().toISOString(),
       status: incidentData.status || 'open',
     };
@@ -632,7 +706,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   createEvent: (eventData) => {
     const newEvent: Event = {
-      id: `e_${Date.now()}`,
+      id: crypto.randomUUID(),
       organization_id: get().currentOrg.id || 'org_main',
       venue_id: eventData.venue_id || (get().venues[0]?.id || ''),
       title: eventData.title || 'Untitled Event',
@@ -684,7 +758,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   addVenue: (venueData) => {
     const newVenue: Venue = {
-      id: `v_${Date.now()}`,
+      id: crypto.randomUUID(),
       organization_id: get().currentOrg.id || 'org_main',
       name: venueData.name || 'Custom Venue',
       address: venueData.address || '',
@@ -707,7 +781,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   addVenueZone: (venueId, zoneData) => {
     const newZone: VenueZone = {
-      id: `z_${Date.now()}`,
+      id: crypto.randomUUID(),
       venue_id: venueId,
       name: zoneData.name || 'Zone',
       zone_type: zoneData.zone_type || 'floor_section',
@@ -892,6 +966,26 @@ export const useAppStore = create<AppState>((set, get) => ({
     const activeEvent = get().events.find((e) => e.id === eventId) || get().events[0];
     if (!activeEvent) throw new Error('Event not found');
 
+    if (get().isSupabaseConnected) {
+      if (!get().isAuthenticated) throw new Error('Please sign in to buy a ticket.');
+      let ticket: Ticket | null;
+      if (price <= 0) {
+        ticket = await supabaseService.claimFreeTicket(eventId, tier);
+      } else {
+        const intent = await supabaseService.startMpesaPayment({ eventId, purpose: 'ticket', tier, phone: mpesaPhone });
+        const result: any = await supabaseService.waitForPayment(intent.id);
+        if (result.status !== 'paid' || !result.ticket_id) {
+          soundManager.playScanError();
+          throw new Error(result.result_desc || 'M-Pesa payment was not completed.');
+        }
+        ticket = await supabaseService.fetchTicket(result.ticket_id);
+      }
+      if (!ticket) throw new Error('Payment received. Your ticket will appear in a moment.');
+      soundManager.playScanSuccess();
+      set((state) => ({ tickets: [ticket as Ticket, ...state.tickets.filter((t) => t.id !== ticket!.id)] }));
+      return { success: true, ticket };
+    }
+
     const mpesaRes = await triggerMpesaSTKPush({
       phoneNumber: mpesaPhone,
       amount: price,
@@ -921,10 +1015,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       mpesa_transaction_id: mpesaRes.receiptNumber,
     };
 
-    if (get().isSupabaseConnected) {
-      supabaseService.insertTicket(newTicket);
-    }
-
     soundManager.playScanSuccess();
 
     set((state) => ({
@@ -947,6 +1037,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     const user = get().currentUser;
     const activeEvent = get().events.find((e) => e.id === get().activeEventId) || get().events[0];
     if (!activeEvent) throw new Error('No active event for wallet top-up');
+
+    if (get().isSupabaseConnected) {
+      if (!get().isAuthenticated) throw new Error('Please sign in to top up.');
+      const intent = await supabaseService.startMpesaPayment({ eventId: activeEvent.id, purpose: 'wallet_topup', amount, phone: mpesaPhone });
+      const result: any = await supabaseService.waitForPayment(intent.id);
+      if (result.status !== 'paid') throw new Error(result.result_desc || 'M-Pesa payment was not completed.');
+      const { wallets, transactions } = await supabaseService.fetchMyWallets();
+      const mine = wallets.find((w) => w.event_id === activeEvent.id && w.user_id === user.id);
+      set((state) => ({
+        wallets: mine ? { ...state.wallets, [user.id]: mine } : state.wallets,
+        transactions,
+      }));
+      return { success: true, newBalance: Number(mine?.balance || 0) };
+    }
 
     const result = await triggerMpesaSTKPush({
       phoneNumber: mpesaPhone,
@@ -988,11 +1092,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       created_at: new Date().toISOString(),
     };
 
-    if (get().isSupabaseConnected) {
-      supabaseService.upsertWallet(updatedWallet);
-      supabaseService.insertTransaction(newTx);
-    }
-
     set((state) => ({
       wallets: { ...state.wallets, [user.id]: updatedWallet },
       transactions: [newTx, ...state.transactions],
@@ -1005,6 +1104,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     const user = get().currentUser;
     const activeEvent = get().events.find((e) => e.id === get().activeEventId) || get().events[0];
     if (!activeEvent) throw new Error('No active event');
+
+    if (get().isSupabaseConnected) {
+      const res = await supabaseService.walletPurchase(activeEvent.id, amount, description, vendorZoneId);
+      if (!res.success) {
+        soundManager.playScanError();
+        throw new Error('Insufficient wallet balance. Please top up via M-Pesa.');
+      }
+      const { wallets, transactions } = await supabaseService.fetchMyWallets();
+      const mine = wallets.find((w) => w.event_id === activeEvent.id && w.user_id === user.id);
+      soundManager.playScanSuccess();
+      set((state) => ({ wallets: mine ? { ...state.wallets, [user.id]: mine } : state.wallets, transactions }));
+      return { success: true };
+    }
 
     const currentWallet = get().wallets[user.id];
 
@@ -1029,11 +1141,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       description,
       created_at: new Date().toISOString(),
     };
-
-    if (get().isSupabaseConnected) {
-      supabaseService.upsertWallet(updatedWallet);
-      supabaseService.insertTransaction(newTx);
-    }
 
     soundManager.playScanSuccess();
     set((state) => ({
@@ -1107,108 +1214,64 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   runSimulationTick: () => {
-    if (!get().isSimulationActive) return;
+    // Demo mode only. Never invent crowd data against a real database: live
+    // readings must come from gate scans, stewards or sensors.
+    if (!get().isSimulationActive || get().isSupabaseConnected) return;
 
-    const { events, activeEventId, densityReadings, simulationTicks, isSupabaseConnected } = get();
-    if (events.length === 0 || densityReadings.length === 0) return;
-
+    const { events, activeEventId, densityReadings, simulationTicks, commandDecisions } = get();
     const liveEvent = events.find((e) => e.id === activeEventId) || events.find((e) => e.status === 'live');
-    if (!liveEvent) return;
+    if (!liveEvent?.venue?.zones) return;
 
     const nextTick = simulationTicks + 1;
-    const cyclePos = nextTick % 48;
+    const updates: Partial<AppState> = { simulationTicks: nextTick };
 
-    // Pick a zone from real readings
-    const targetReading = densityReadings[0];
-    const scanDelta = Math.floor(Math.random() * 4) + 1;
-
-    const updatedReadings = densityReadings.map((r, idx) => {
-      if (idx === 0) {
-        let targetDensity = 2.4 + (cyclePos / 40) * 3.3;
-        if (cyclePos >= 44) {
-          targetDensity = 3.6;
-        }
-        const d = Number(targetDensity.toFixed(2));
-        let risk: ZoneDensityReading['risk_level'] = 'safe';
-        if (d >= 5.5) risk = 'critical';
-        else if (d >= 4.5) risk = 'warning';
-        else if (d >= 3.0) risk = 'elevated';
-
-        const reading: ZoneDensityReading = {
-          ...r,
-          density_per_sqm: d,
-          risk_level: risk,
-          estimated_count: Math.round(d * 600),
-          timestamp: new Date().toISOString(),
-        };
-
-        if (isSupabaseConnected && cyclePos % 4 === 0) {
-          supabaseService.insertZoneDensityReading(reading);
-        }
-
-        return reading;
+    // A new steward count per crowd zone roughly every 10 seconds.
+    if (nextTick % 4 === 0) {
+      const now = new Date();
+      const recentRelief = (zoneName: string) =>
+        commandDecisions.some(
+          (d) =>
+            d.event_id === liveEvent.id &&
+            d.audience === zoneName.replace(/\s*\(.*\)\s*/, '').trim() &&
+            now.getTime() - new Date(d.created_at).getTime() < 15 * 60000
+        );
+      const fresh: ZoneDensityReading[] = [];
+      for (const zone of liveEvent.venue.zones) {
+        if (['entry_gate', 'exit_gate', 'parking'].includes(zone.zone_type)) continue;
+        const last = densityReadings.find((r) => r.zone_id === zone.id && r.event_id === liveEvent.id);
+        if (!last) continue;
+        const perTick = 10 / 60; // minutes per new reading
+        let slopePerMin = (Math.random() - 0.5) * 0.04;
+        if (zone.zone_type === 'stage') slopePerMin = recentRelief(zone.name) ? -0.07 : 0.08;
+        const floor = zone.zone_type === 'stage' ? 3.2 : 0.2;
+        const d = Math.max(floor, Math.min(6.5, Number(last.density_per_sqm) + slopePerMin * perTick));
+        const density = Math.round(d * 100) / 100;
+        const area = zone.area_sqm || Math.max(zone.capacity / 2, 1);
+        fresh.push({
+          id: `sim_${zone.id}_${nextTick}`,
+          event_id: liveEvent.id,
+          zone_id: zone.id,
+          timestamp: now.toISOString(),
+          estimated_count: Math.round(density * area),
+          density_per_sqm: density,
+          risk_level: density >= 5.5 ? 'critical' : density >= 4.5 ? 'warning' : density >= 3 ? 'elevated' : 'safe',
+          source: 'manual',
+        });
       }
+      updates.densityReadings = [...fresh, ...densityReadings].slice(0, 1500);
 
-      // Other zones fluctuate slightly
-      const drift = (Math.random() - 0.5) * 0.06;
-      const newDensity = Math.max(1.0, Math.min(4.2, Number((r.density_per_sqm + drift).toFixed(2))));
-      let risk: ZoneDensityReading['risk_level'] = 'safe';
-      if (newDensity >= 4.5) risk = 'warning';
-      else if (newDensity >= 3.0) risk = 'elevated';
-
-      return {
-        ...r,
-        density_per_sqm: newDensity,
-        risk_level: risk,
-        estimated_count: Math.round(r.estimated_count + drift * 100),
-        timestamp: new Date().toISOString(),
-      };
-    });
-
-    if (cyclePos === 24 && targetReading) {
-      get().triggerAlert({
-        event_id: liveEvent.id,
-        zone_id: targetReading.zone_id,
-        alert_type: 'density_warning',
-        message: 'DENSITY WARNING: High crowd density detected in zone. Prepare holding lanes.',
-        severity: 'warning',
-        target_audience: 'security',
-        auto_generated: true,
-        acknowledged_by: null,
-        acknowledged_at: null,
-      });
-    } else if (cyclePos === 38 && targetReading) {
-      get().triggerAlert({
-        event_id: liveEvent.id,
-        zone_id: targetReading.zone_id,
-        alert_type: 'density_critical',
-        message: 'CRITICAL CRUSH RISK: Extreme density detected. Open emergency relief exits immediately.',
-        severity: 'critical',
-        target_audience: 'all',
-        auto_generated: true,
-        acknowledged_by: null,
-        acknowledged_at: null,
-      });
+      // Gates drift around their usual pace.
+      const rates = { ...get().scansPerMinuteByGate };
+      for (const id of Object.keys(rates)) {
+        const r = rates[id];
+        rates[id] = { in: Math.max(5, Math.round(r.in + (Math.random() - 0.5) * 6)), out: Math.max(0, Math.round(r.out + (Math.random() - 0.5) * 2)) };
+      }
+      updates.scansPerMinuteByGate = rates;
+      updates.events = get().events.map((e) =>
+        e.id === liveEvent.id ? { ...e, current_attendance: Math.min(e.max_capacity, e.current_attendance + Math.floor(Math.random() * 12)) } : e
+      );
     }
-
-    // Gate throughput update
-    const randomGateId = Object.keys(get().scansPerMinuteByGate)[0] || 'c1111111-1111-1111-1111-111111111111';
-
-    set((state) => ({
-      simulationTicks: nextTick,
-      events: state.events.map((e) =>
-        e.id === liveEvent.id
-          ? { ...e, current_attendance: Math.min(e.max_capacity, e.current_attendance + scanDelta) }
-          : e
-      ),
-      densityReadings: updatedReadings,
-      scansPerMinuteByGate: {
-        ...state.scansPerMinuteByGate,
-        [randomGateId]: {
-          in: Math.floor(Math.random() * 30) + 35,
-          out: Math.floor(Math.random() * 8) + 1,
-        },
-      },
-    }));
+    set(updates);
   },
+
 }));

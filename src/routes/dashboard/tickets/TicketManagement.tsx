@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { createTicketQRPayload } from '@/lib/qr';
+import { supabaseService } from '@/lib/supabaseService';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Ticket as TicketIcon,
@@ -46,6 +47,17 @@ export const TicketManagement: React.FC = () => {
 
   const handleBulkGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (useAppStore.getState().isSupabaseConnected) {
+      if (!activeEvent) return;
+      try {
+        const issued = await supabaseService.issueComplimentaryTickets(activeEvent.id, bulkTier, bulkCount);
+        useAppStore.setState((state) => ({ tickets: [...issued, ...state.tickets] }));
+        setIsBulkModalOpen(false);
+      } catch (err: any) {
+        alert(err.message || 'Could not issue tickets. Only event managers can issue complimentary passes.');
+      }
+      return;
+    }
     const newTickets: Ticket[] = [];
     for (let i = 0; i < Math.min(bulkCount, 50); i++) {
       const tId = `t_${Date.now()}_${i}`;
@@ -74,10 +86,10 @@ export const TicketManagement: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-display font-bold text-xl text-white">
-            Smart Ticket & Cryptographic QR Vault
+            Tickets
           </h2>
           <p className="text-xs text-ag-text-secondary font-mono">
-            Anti-counterfeit SHA-256 device-bound passes with Safaricom Daraja M-Pesa ledger
+            Server-signed, single-entry passes with an M-Pesa receipt for every sale
           </p>
         </div>
 
@@ -133,7 +145,7 @@ export const TicketManagement: React.FC = () => {
                 <th className="p-3.5">Price</th>
                 <th className="p-3.5">Status</th>
                 <th className="p-3.5">M-Pesa Receipt</th>
-                <th className="p-3.5">Cryptographic Hash</th>
+                <th className="p-3.5">Signature</th>
                 <th className="p-3.5 text-right">Actions</th>
               </tr>
             </thead>
@@ -207,13 +219,13 @@ export const TicketManagement: React.FC = () => {
               />
             </div>
             <div className="space-y-1 text-xs font-mono">
-              <div className="text-ag-text-muted">SHA-256 Hash Digest:</div>
+              <div className="text-ag-text-muted">Server signature:</div>
               <div className="text-ag-blue text-[11px] bg-ag-black p-2 rounded break-all max-w-sm border border-ag-border">
                 {inspectTicket.qr_code_hash}
               </div>
             </div>
             <p className="text-xs text-ag-text-secondary">
-              Cryptographically device-bound pass verified for single entry at Gate A, B, C, or D.
+              Server-signed pass. Valid for one entry at any gate of this venue.
             </p>
           </div>
         </Modal>
@@ -224,7 +236,7 @@ export const TicketManagement: React.FC = () => {
         isOpen={isBulkModalOpen}
         onClose={() => setIsBulkModalOpen(false)}
         title="Bulk Corporate Ticket Generator"
-        description="Issue cryptographic device-bound passes for sponsors and VIP delegations"
+        description="Issue signed complimentary passes for sponsors, artists and VIP guests"
       >
         <form onSubmit={handleBulkGenerate} className="space-y-4">
           <Input

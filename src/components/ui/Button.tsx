@@ -27,17 +27,17 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     ref
   ) => {
     const baseStyles =
-      'inline-flex items-center justify-center font-medium transition-all duration-200 rounded-[6px] focus:outline-none focus:ring-2 focus:ring-ag-blue/40 disabled:opacity-50 disabled:cursor-not-allowed select-none active:scale-[0.98]';
+      'inline-flex items-center justify-center font-medium transition-colors duration-150 rounded-[10px] focus:outline-none focus-visible:ring-2 focus-visible:ring-ag-blue/60 disabled:opacity-50 disabled:cursor-not-allowed select-none';
 
     const variants = {
-      primary:
-        'bg-brand-gradient text-white shadow-lg shadow-ag-blue/20 hover:shadow-ag-blue/30 hover:brightness-110 border border-ag-blue/30 font-semibold',
+      // Blue is the only action colour. State colours (green/amber/red) are
+      // never used for buttons, so they keep meaning "calm / watch / act".
+      primary: 'bg-ag-blue text-white hover:bg-[#3D7CF0] font-semibold',
       secondary:
         'bg-ag-surface text-ag-text-primary hover:bg-ag-surface-hover border border-ag-border hover:border-ag-text-secondary/40 shadow-sm',
-      danger:
-        'bg-ag-red text-white hover:bg-ag-red/90 shadow-lg shadow-ag-red/20 border border-ag-red/30',
-      success:
-        'bg-ag-green text-ag-black font-semibold hover:brightness-110 shadow-lg shadow-ag-green/20',
+      // Destructive actions are quiet; the confirmation step carries the weight.
+      danger: 'bg-transparent text-ag-text-primary border border-ag-border hover:border-ag-red/60 hover:text-white',
+      success: 'bg-ag-blue text-white hover:bg-[#3D7CF0] font-semibold',
       outline:
         'bg-transparent border border-ag-border text-ag-text-primary hover:bg-ag-surface hover:border-ag-blue/40',
       ghost:
@@ -45,10 +45,10 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     };
 
     const sizes = {
-      sm: 'text-xs px-2.5 py-1.5 gap-1.5 h-8',
-      md: 'text-sm px-4 py-2 gap-2 h-10',
-      lg: 'text-base px-6 py-3 gap-2.5 h-12 font-semibold',
-      icon: 'p-2 h-9 w-9',
+      sm: 'text-[13px] px-3 gap-1.5 h-9',
+      md: 'text-sm px-4 gap-2 h-11',
+      lg: 'text-base px-6 gap-2.5 h-12 font-semibold',
+      icon: 'p-2 h-11 w-11',
     };
 
     return (

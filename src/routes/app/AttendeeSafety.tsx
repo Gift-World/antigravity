@@ -126,7 +126,7 @@ export const AttendeeSafety: React.FC = () => {
         </div>
         <h3 className="font-bold text-white text-base">No Active Event Safety Data</h3>
         <p className="text-xs text-ag-text-secondary max-w-xs mx-auto">
-          Safety telemetry and nearest exit routes will appear here when you are at an active event.
+          When you're at a live event, the calmest exit and any safety messages show up here.
         </p>
       </div>
     );

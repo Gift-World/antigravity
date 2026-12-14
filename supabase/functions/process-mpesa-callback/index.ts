@@ -1,71 +1,62 @@
 // supabase/functions/process-mpesa-callback/index.ts
-// Handles Safaricom Daraja STK Push callback, mints device-bound tickets or tops up cashless wallet
+// Receives Safaricom's STK push result and settles it through
+// complete_payment_intent(): one receipt mints exactly one ticket or one wallet
+// credit. Requests without the shared callback token are rejected, so nobody
+// can post a fake "payment succeeded" message.
+//
+// Deploy with JWT verification OFF (Safaricom does not send a Supabase JWT):
+//   supabase functions deploy process-mpesa-callback --no-verify-jwt
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { json, safeEqual, serviceClient } from "../_shared/http.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+// Safaricom's documented callback source IPs. Set MPESA_ENFORCE_IPS=true in
+// production to also require one of these (the token check always applies).
+const SAFARICOM_IPS = new Set([
+  "196.201.214.200", "196.201.214.206", "196.201.213.114", "196.201.214.207",
+  "196.201.214.208", "196.201.213.44", "196.201.212.127", "196.201.212.138",
+  "196.201.212.129", "196.201.212.136", "196.201.212.74", "196.201.212.69",
+]);
 
 serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+  // Safaricom expects a 200 with ResultCode 0 once we've accepted the message.
+  const accept = (desc: string) => json({ ResultCode: 0, ResultDesc: desc });
+  const reject = (desc: string, status = 401) => json({ ResultCode: 1, ResultDesc: desc }, status);
+
+  if (req.method !== "POST") return reject("Method not allowed", 405);
+
+  const expected = Deno.env.get("MPESA_CALLBACK_TOKEN") ?? "";
+  const given = new URL(req.url).searchParams.get("token") ?? "";
+  if (!expected || !safeEqual(given, expected)) return reject("Unauthorised");
+
+  if (Deno.env.get("MPESA_ENFORCE_IPS") === "true") {
+    const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
+    if (!SAFARICOM_IPS.has(ip)) return reject("Unauthorised source");
   }
 
   try {
-    const supabaseClient = createClient(
-      Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
-    );
-
     const body = await req.json();
-    const stkCallback = body?.Body?.stkCallback;
+    const cb = body?.Body?.stkCallback;
+    if (!cb?.CheckoutRequestID) return reject("Invalid callback payload", 400);
 
-    if (!stkCallback) {
-      return new Response(JSON.stringify({ ResultCode: 1, ResultDesc: "Invalid callback payload" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    const items: { Name: string; Value?: unknown }[] = cb.CallbackMetadata?.Item ?? [];
+    const pick = (name: string) => items.find((i) => i.Name === name)?.Value;
+
+    const { data, error } = await serviceClient().rpc("complete_payment_intent", {
+      p_checkout_id: cb.CheckoutRequestID,
+      p_success: cb.ResultCode === 0,
+      p_receipt: (pick("MpesaReceiptNumber") as string) ?? null,
+      p_amount: pick("Amount") != null ? Number(pick("Amount")) : null,
+      p_phone: pick("PhoneNumber") != null ? String(pick("PhoneNumber")) : null,
+      p_result_desc: String(cb.ResultDesc ?? ""),
+    });
+    if (error) {
+      console.error("settlement error", error.message);
+      return reject("Settlement failed, retry", 500);
     }
-
-    const resultCode = stkCallback.ResultCode;
-    const checkoutRequestID = stkCallback.CheckoutRequestID;
-
-    if (resultCode !== 0) {
-      console.warn(`M-Pesa STK Failed for ${checkoutRequestID}: ${stkCallback.ResultDesc}`);
-      return new Response(JSON.stringify({ ResultCode: 0, ResultDesc: "Failure recorded" }), {
-        status: 200,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Extract callback metadata
-    const items = stkCallback.CallbackMetadata?.Item || [];
-    let amount = 0;
-    let mpesaReceiptNumber = "";
-    let phoneNumber = "";
-
-    for (const item of items) {
-      if (item.Name === "Amount") amount = item.Value;
-      if (item.Name === "MpesaReceiptNumber") mpesaReceiptNumber = item.Value;
-      if (item.Name === "PhoneNumber") phoneNumber = String(item.Value);
-    }
-
-    console.log(`M-Pesa Success: KES ${amount}, Receipt: ${mpesaReceiptNumber}, Phone: ${phoneNumber}`);
-
-    return new Response(
-      JSON.stringify({
-        ResultCode: 0,
-        ResultDesc: "Callback processed successfully",
-        receipt: mpesaReceiptNumber,
-      }),
-      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
-  } catch (err: any) {
-    return new Response(
-      JSON.stringify({ ResultCode: 1, error: err.message }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    console.log("mpesa settled", cb.CheckoutRequestID, JSON.stringify(data));
+    return accept("Accepted");
+  } catch (err) {
+    console.error("callback error", (err as Error).message);
+    return reject("Server error", 500);
   }
 });

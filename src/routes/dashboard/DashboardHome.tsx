@@ -1,6 +1,7 @@
 // src/routes/dashboard/DashboardHome.tsx
 import React from 'react';
 import { useAppStore } from '@/lib/store';
+import { buildSituation } from '@/lib/situation';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -21,9 +22,12 @@ import {
 
 export const DashboardHome: React.FC = () => {
   const navigate = useNavigate();
-  const { events, tickets, alerts, activeEventId } = useAppStore();
+  const { events, tickets, alerts, activeEventId, densityReadings, incidents, commandDecisions, scansPerMinuteByGate } = useAppStore();
 
   const activeLiveEvent = events.find((e) => e.status === 'live');
+  const liveSituation = activeLiveEvent
+    ? buildSituation({ event: activeLiveEvent, readings: densityReadings, incidents, decisions: commandDecisions, gateRates: scansPerMinuteByGate })
+    : null;
   const upcomingEvents = events.filter((e) => e.status !== 'live');
 
   // Revenue & Tickets
@@ -39,45 +43,37 @@ export const DashboardHome: React.FC = () => {
     <div className="space-y-8 font-sans">
       {/* Top Banner for Active Live Event */}
       {activeLiveEvent && (
-        <div className="bg-gradient-to-r from-ag-green-dim/40 via-ag-surface to-ag-surface border border-ag-green/50 rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-xl">
-          <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-xl bg-ag-green/20 border border-ag-green flex items-center justify-center text-ag-green shrink-0">
-              <Activity className="w-6 h-6 animate-pulse" />
+        <div
+          className="rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border"
+          style={{
+            background: liveSituation?.level === 'act' ? '#2A1414' : liveSituation?.level === 'watch' ? '#241C0E' : '#12151A',
+            borderColor: liveSituation?.level === 'act' ? '#6B2A2A' : liveSituation?.level === 'watch' ? '#5C4518' : '#232932',
+          }}
+        >
+          <div className="min-w-0">
+            <div className="text-[13px] text-ag-text-secondary">
+              Live now · {activeLiveEvent.title} · {activeLiveEvent.venue?.name}
             </div>
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <Badge variant="green" pulse size="sm">
-                  LIVE NOW
-                </Badge>
-                <span className="text-xs text-ag-text-secondary">
-                  {activeLiveEvent.venue?.name}
-                </span>
-              </div>
-              <h3 className="font-display font-bold text-xl text-white">{activeLiveEvent.title}</h3>
-              <p className="text-sm text-ag-text-secondary mt-1">
-                Current Attendance: <strong className="text-white font-mono">{formatNumber(activeLiveEvent.current_attendance)}</strong> / {formatNumber(activeLiveEvent.max_capacity)} people inside
-              </p>
-            </div>
+            <h3 className="font-semibold text-xl text-white mt-1">{liveSituation?.headline}</h3>
+            <p className="text-sm text-ag-text-secondary mt-1 tabular">{liveSituation?.sub}</p>
           </div>
-
           <Button
             size="lg"
-            variant="primary"
             onClick={() => navigate(`/dashboard/events/${activeLiveEvent.id}/live`)}
-            className="font-bold shrink-0 bg-ag-green hover:bg-ag-green/90 text-black shadow-lg shadow-ag-green/20 h-12 px-6"
+            className="shrink-0"
             rightIcon={<ArrowRight className="w-4 h-4" />}
           >
-            Open Live View
+            Open control room
           </Button>
         </div>
       )}
 
       {/* Quick Stats Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-        {/* Total Events */}
+        {/* Events */}
         <Card className="p-5">
           <div className="flex items-center justify-between text-ag-text-secondary mb-2">
-            <span className="text-xs uppercase tracking-wider font-semibold">Total Events</span>
+            <span className="text-xs uppercase tracking-wider font-semibold">Events</span>
             <Calendar className="w-4 h-4 text-ag-blue" />
           </div>
           <div className="font-display font-bold text-3xl text-white">{events.length}</div>
@@ -86,28 +82,28 @@ export const DashboardHome: React.FC = () => {
           </div>
         </Card>
 
-        {/* Tickets Sold */}
+        {/* Tickets sold */}
         <Card className="p-5">
           <div className="flex items-center justify-between text-ag-text-secondary mb-2">
-            <span className="text-xs uppercase tracking-wider font-semibold">Tickets Sold</span>
-            <Ticket className="w-4 h-4 text-ag-green" />
+            <span className="text-xs uppercase tracking-wider font-semibold">Tickets sold</span>
+            <Ticket className="w-4 h-4" />
           </div>
-          <div className="font-display font-bold text-3xl text-ag-green">
+          <div className="font-semibold text-3xl text-white tabular">
             {formatNumber(totalTicketsSold)}
           </div>
-          <div className="text-xs text-ag-green mt-1 flex items-center gap-1">
+          <div className="text-xs text-ag-text-secondary mt-1 flex items-center gap-1">
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>M-Pesa Verified</span>
+            <span>Paid via M-Pesa</span>
           </div>
         </Card>
 
-        {/* Total Revenue */}
+        {/* Revenue */}
         <Card className="p-5">
           <div className="flex items-center justify-between text-ag-text-secondary mb-2">
-            <span className="text-xs uppercase tracking-wider font-semibold">Total Revenue</span>
-            <DollarSign className="w-4 h-4 text-ag-purple" />
+            <span className="text-xs uppercase tracking-wider font-semibold">Revenue</span>
+            <DollarSign className="w-4 h-4" />
           </div>
-          <div className="font-display font-bold text-3xl text-ag-purple">
+          <div className="font-semibold text-3xl text-white tabular">
             {formatCurrencyKES(totalRevenue)}
           </div>
           <div className="text-xs text-ag-text-muted mt-1">
@@ -217,9 +213,9 @@ export const DashboardHome: React.FC = () => {
                         size="sm"
                         variant="primary"
                         onClick={() => navigate(`/dashboard/events/${event.id}/live`)}
-                        className="bg-ag-green hover:bg-ag-green/90 text-black font-bold h-10 px-4"
+                        className="h-10 px-4"
                       >
-                        GO LIVE
+                        Open control room
                       </Button>
                     ) : (
                       <Button

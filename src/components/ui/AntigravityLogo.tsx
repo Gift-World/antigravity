@@ -34,7 +34,7 @@ export const AntigravityLogo: React.FC<AntigravityLogoProps> = ({
       {/* Stylized A Icon with Upward Force Arrow Crossbar */}
       <div
         className={cn(
-          'rounded-xl bg-ag-surface border border-ag-blue/40 flex items-center justify-center shrink-0 shadow-lg shadow-ag-blue/10 transition-transform group-hover:scale-105',
+          'rounded-xl bg-ag-surface border border-ag-border flex items-center justify-center shrink-0',
           iconSizes[size]
         )}
       >
@@ -70,8 +70,8 @@ export const AntigravityLogo: React.FC<AntigravityLogoProps> = ({
           <span className={cn('font-bold tracking-tight', textColor, textSizes[size])}>
             ANTIGRAVITY
           </span>
-          <span className="text-[8px] sm:text-[9px] font-mono tracking-widest text-ag-green uppercase mt-0.5">
-            CROWD INTELLIGENCE
+          <span className="text-[11px] text-ag-text-secondary mt-0.5">
+            Safer live events
           </span>
         </div>
       )}

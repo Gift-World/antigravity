@@ -1,6 +1,6 @@
 // src/routes/auth/Register.tsx
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAppStore } from '@/lib/store';
 import { supabaseService } from '@/lib/supabaseService';
 import { Button } from '@/components/ui/Button';
@@ -11,26 +11,30 @@ import { ArrowRight, Building, Mail, Lock, User } from 'lucide-react';
 
 export const Register: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isAttendee = searchParams.get('type') === 'attendee';
   const [orgName, setOrgName] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [notice, setNotice] = useState('');
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
 
     setErrorMessage('');
-    const result = await supabaseService.signUp(email, password, fullName, orgName);
+    const result = await supabaseService.signUp(email, password, fullName, isAttendee ? undefined : orgName, isAttendee ? 'attendee' : 'organiser');
 
     setIsLoading(false);
     if (!result.success) {
       setErrorMessage(result.error || 'We could not create your account. Please try again.');
       return;
     }
-    navigate('/login');
+    setNotice('Check your email to confirm your account, then sign in.');
+    window.setTimeout(() => navigate(isAttendee ? '/login?next=/app' : '/login'), 2500);
   };
 
   return (
@@ -42,24 +46,26 @@ export const Register: React.FC = () => {
             <AntigravityLogo size="md" />
           </Link>
           <p className="text-xs text-ag-text-secondary font-mono">
-            Register Event Promotion Organization
+            {isAttendee ? 'Create your guest account' : 'Register Event Promotion Organization'}
           </p>
         </div>
 
         {/* Register Card */}
         <Card className="p-6 space-y-4">
           <form onSubmit={handleRegister} className="space-y-4">
-            <Input
-              label="Organization Name"
-              placeholder="e.g. Pulse Events Kenya"
-              value={orgName}
-              onChange={(e) => setOrgName(e.target.value)}
-              leftIcon={<Building className="w-4 h-4" />}
-              required
-            />
+            {!isAttendee && (
+              <Input
+                label="Organization Name"
+                placeholder="e.g. Pulse Events Kenya"
+                value={orgName}
+                onChange={(e) => setOrgName(e.target.value)}
+                leftIcon={<Building className="w-4 h-4" />}
+                required
+              />
+            )}
 
             <Input
-              label="Admin Full Name"
+              label={isAttendee ? 'Full Name' : 'Admin Full Name'}
               placeholder="e.g. Brian Ochieng"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
@@ -95,8 +101,9 @@ export const Register: React.FC = () => {
               className="w-full text-sm font-bold mt-2 shadow-lg shadow-ag-blue/20"
               rightIcon={<ArrowRight className="w-4 h-4" />}
             >
-              Create Organization Account
+              {isAttendee ? 'Create Account' : 'Create Organization Account'}
             </Button>
+            {notice && <div className="rounded-lg border border-ag-green/30 bg-ag-green-dim px-3 py-2 text-xs text-ag-green">{notice}</div>}
             {errorMessage && <div className="rounded-lg border border-ag-red/30 bg-ag-red-dim px-3 py-2 text-xs text-ag-red">{errorMessage}</div>}
           </form>
         </Card>

@@ -1,12 +1,7 @@
 // supabase/functions/generate-post-event-report/index.ts
 // Aggregates full event safety telemetry, gate scan curves, incident response times, and revenue
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { callerClient, corsHeaders } from "../_shared/http.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -14,10 +9,11 @@ serve(async (req) => {
   }
 
   try {
-    const supabaseClient = createClient(
-      Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
-    );
+    // Runs as the caller: row level security limits the report to events
+    // they are staff on.
+    const caller = await callerClient(req);
+    if (caller instanceof Response) return caller;
+    const supabaseClient = caller.client;
 
     const { eventId } = await req.json();
     if (!eventId) {
@@ -33,6 +29,14 @@ serve(async (req) => {
       .select("*, venue:venues(*)")
       .eq("id", eventId)
       .single();
+
+    const { data: allowed } = await supabaseClient.rpc("can_view_event", { p_event: eventId });
+    if (!event || !allowed) {
+      return new Response(JSON.stringify({ error: "Not allowed to view this event's report" }), {
+        status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     // 2. Fetch Aggregated Metrics
     const { count: totalScans } = await supabaseClient
