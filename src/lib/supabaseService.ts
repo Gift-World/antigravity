@@ -250,7 +250,10 @@ export const supabaseService = {
   // --- INITIAL FULL DATASET FETCH ---
   // Row level security scopes every query to what the signed-in person may
   // see; a visitor who is not signed in only receives public events/venues.
-  async fetchInitialDataset(): Promise<{ success: boolean; data?: SupabaseDataset }> {
+  async fetchInitialDataset(signedIn = true): Promise<{ success: boolean; data?: SupabaseDataset }> {
+    // Visitors who are not signed in only have access to public listings;
+    // don't ask for private tables at all.
+    const priv = (query: PromiseLike<any>) => (signedIn ? query : Promise.resolve({ data: [], error: null }));
     try {
       const [
         orgsRes,
@@ -275,31 +278,31 @@ export const supabaseService = {
         commandDecisionsRes,
         integrationsRes,
       ] = await Promise.all([
-        supabase.from('organizations').select('*'),
-        supabase.from('users').select('*'),
+        priv(supabase.from('organizations').select('*')),
+        priv(supabase.from('users').select('*')),
         supabase.from('venues').select('*'),
         supabase.from('venue_zones').select('*'),
         supabase.from('events').select('*'),
-        supabase.from('tickets').select('*').order('purchased_at', { ascending: false }).limit(5000),
+        priv(supabase.from('tickets').select('*').order('purchased_at', { ascending: false }).limit(5000)),
         supabase.from('zone_density_readings').select('*').order('timestamp', { ascending: false }).limit(1000),
-        supabase.from('incidents').select('*').order('created_at', { ascending: false }).limit(500),
-        supabase.from('alerts').select('*').order('created_at', { ascending: false }).limit(300),
-        supabase.from('cashless_wallets').select('*'),
-        supabase.from('transactions').select('*').order('created_at', { ascending: false }).limit(500),
-        supabase.from('event_tasks').select('*').order('due_at', { ascending: true }),
-        supabase.from('event_suppliers').select('*').order('created_at', { ascending: false }),
-        supabase.from('event_budget_lines').select('*').order('created_at', { ascending: true }),
-        supabase.from('event_payments').select('*').order('due_at', { ascending: true }),
-        supabase.from('event_memberships').select('*').order('created_at', { ascending: false }),
-        supabase.from('access_audit_logs').select('*').order('created_at', { ascending: false }).limit(40),
-        supabase.from('event_access_invites').select('*').order('created_at', { ascending: false }),
-        supabase.from('event_readiness_checks').select('*').order('created_at', { ascending: true }),
-        supabase.from('event_command_decisions').select('*').order('created_at', { ascending: false }),
-        supabase.from('event_integrations').select('*').order('created_at', { ascending: true }),
+        priv(supabase.from('incidents').select('*').order('created_at', { ascending: false }).limit(500)),
+        priv(supabase.from('alerts').select('*').order('created_at', { ascending: false }).limit(300)),
+        priv(supabase.from('cashless_wallets').select('*')),
+        priv(supabase.from('transactions').select('*').order('created_at', { ascending: false }).limit(500)),
+        priv(supabase.from('event_tasks').select('*').order('due_at', { ascending: true })),
+        priv(supabase.from('event_suppliers').select('*').order('created_at', { ascending: false })),
+        priv(supabase.from('event_budget_lines').select('*').order('created_at', { ascending: true })),
+        priv(supabase.from('event_payments').select('*').order('due_at', { ascending: true })),
+        priv(supabase.from('event_memberships').select('*').order('created_at', { ascending: false })),
+        priv(supabase.from('access_audit_logs').select('*').order('created_at', { ascending: false }).limit(40)),
+        priv(supabase.from('event_access_invites').select('*').order('created_at', { ascending: false })),
+        priv(supabase.from('event_readiness_checks').select('*').order('created_at', { ascending: true })),
+        priv(supabase.from('event_command_decisions').select('*').order('created_at', { ascending: false })),
+        priv(supabase.from('event_integrations').select('*').order('created_at', { ascending: true })),
       ]);
 
       // If key tables errored out, signal failure to trigger offline demo fallback
-      if (orgsRes.error && eventsRes.error) {
+      if (eventsRes.error && venuesRes.error) {
         return { success: false };
       }
 
@@ -370,7 +373,7 @@ export const supabaseService = {
   // --- WRITES & MUTATIONS ---
   async insertWaitlist(entry: Omit<WaitlistEntry, 'id' | 'created_at'>) {
     try {
-      const { data, error } = await supabase.from('waitlist').insert([entry]).select();
+      const { data, error } = await supabase.from('waitlist').insert([entry]);
       if (error) throw error;
       return { success: true, data };
     } catch (err: any) {

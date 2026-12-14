@@ -1733,3 +1733,121 @@ END $$;
 REVOKE ALL ON FUNCTION public.accept_my_org_invite() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.accept_my_org_invite() TO authenticated;
 
+-- Live ticket status for attendee passes and scanners (RLS still applies:
+-- each subscriber only receives rows they are allowed to read).
+DO $$ BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.tickets;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- Defence in depth: the private schema is not exposed to the API, and the
+-- secrets table additionally has RLS with no policies (only its owner, used by
+-- SECURITY DEFINER functions, can read it).
+ALTER TABLE private.app_secrets ENABLE ROW LEVEL SECURITY;
+
+-- ======== 20261214000500_function_privileges.sql ========
+-- ==========================================================================
+-- FUNCTION PRIVILEGES (least privilege)
+--
+-- Supabase grants EXECUTE on new functions to anon and authenticated by
+-- default. Here: visitors who are not signed in can execute nothing in public;
+-- signed-in users get only the access helpers that row level security needs
+-- plus the intended RPCs; internal and trigger functions are server-only.
+-- ==========================================================================
+
+-- Public live density without calling any helper function for visitors.
+DROP POLICY IF EXISTS "Live density is visible to attendees and staff" ON public.zone_density_readings;
+DROP POLICY IF EXISTS "Anyone reads live density" ON public.zone_density_readings;
+DROP POLICY IF EXISTS "Event staff read density" ON public.zone_density_readings;
+CREATE POLICY "Anyone reads live density" ON public.zone_density_readings FOR SELECT
+  USING (EXISTS (SELECT 1 FROM public.events ev WHERE ev.id = event_id AND ev.status = 'live'));
+CREATE POLICY "Event staff read density" ON public.zone_density_readings FOR SELECT TO authenticated
+  USING (public.can_view_event(event_id));
+
+-- Start from nothing for every function in public.
+DO $$
+DECLARE f RECORD;
+BEGIN
+  FOR f IN
+    SELECT p.oid::regprocedure AS sig
+    FROM pg_proc p
+    WHERE p.pronamespace = 'public'::regnamespace
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') -- skip extension functions
+  LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f.sig);
+  END LOOP;
+END $$;
+
+-- Access helpers used inside RLS policies for signed-in users.
+GRANT EXECUTE ON FUNCTION
+  public.current_app_user_id(), public.current_app_org_id(), public.current_app_role(),
+  public.is_org_manager(UUID), public.is_org_admin(UUID), public.event_org_id(UUID),
+  public.has_event_workspace(UUID, TEXT[]), public.can_view_event(UUID), public.can_operate_event(UUID),
+  public.can_manage_event(UUID), public.can_manage_event_access(UUID), public.can_finance_event(UUID),
+  public.can_plan_event(UUID), public.holds_ticket(UUID)
+TO authenticated;
+
+-- Intended RPCs (each checks authorisation itself).
+GRANT EXECUTE ON FUNCTION
+  public.scan_ticket(UUID, TEXT, UUID, TEXT),
+  public.claim_free_ticket(UUID, TEXT),
+  public.wallet_purchase(UUID, NUMERIC, TEXT, UUID),
+  public.record_zone_headcount(UUID, UUID, INTEGER, TEXT),
+  public.gate_flow(UUID, INTEGER),
+  public.accept_my_event_access_invites(),
+  public.accept_my_org_invite()
+TO authenticated;
+
+-- Server-only (edge functions with the service role).
+GRANT EXECUTE ON FUNCTION
+  public.complete_payment_intent(TEXT, BOOLEAN, TEXT, NUMERIC, TEXT, TEXT),
+  public.ticket_tier_quote(UUID, TEXT)
+TO service_role;
+
+-- Future functions are not executable by visitors unless granted on purpose.
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM anon;
+
+
+-- ======== 20261214000600_table_grants.sql ========
+-- ==========================================================================
+-- TABLE GRANTS (least privilege)
+--
+-- Newer Supabase projects do not expose tables to the Data API automatically.
+-- These grants say which operations each API role may even attempt; row level
+-- security then decides which rows. Tables the browser must never write
+-- (gate scans, wallets, transactions, payment intents) are read-only here:
+-- they are written only by SECURITY DEFINER functions or the service role.
+-- ==========================================================================
+
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+
+-- Start clean so re-running is predictable.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+
+-- Visitors (not signed in): public event listings, venue maps, live density,
+-- and the landing-page waitlist.
+GRANT SELECT ON public.events, public.venues, public.venue_zones, public.zone_density_readings TO anon;
+GRANT INSERT ON public.waitlist TO anon;
+
+-- Signed-in users.
+GRANT SELECT, UPDATE ON public.organizations TO authenticated;
+GRANT SELECT, UPDATE ON public.users TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.venues, public.venue_zones, public.events TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.tickets TO authenticated;
+GRANT SELECT, INSERT ON public.zone_density_readings TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.incidents, public.alerts TO authenticated;
+GRANT SELECT ON public.gate_scans, public.cashless_wallets, public.transactions, public.payment_intents TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.guardian_devices TO authenticated;
+GRANT INSERT ON public.waitlist TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.event_tasks, public.event_suppliers, public.event_budget_lines, public.event_payments,
+  public.event_readiness_checks, public.event_command_decisions, public.event_integrations,
+  public.event_memberships, public.event_access_invites
+TO authenticated;
+GRANT SELECT, INSERT ON public.access_audit_logs TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.org_invites TO authenticated;
+
+-- Trusted server code (edge functions) bypasses RLS and needs full access.
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
+

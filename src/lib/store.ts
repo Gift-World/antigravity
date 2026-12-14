@@ -260,7 +260,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // Who is signed in decides what row level security returns. Both calls
       // are time-boxed so a slow or blocked network can never freeze the app.
       const profile = await withTimeout(supabaseService.getAuthenticatedProfile(), 8000, null);
-      const res = await withTimeout(supabaseService.fetchInitialDataset(), 15000, { success: false });
+      const res = await withTimeout(supabaseService.fetchInitialDataset(Boolean(profile)), 15000, { success: false });
       if (res.success && res.data) {
         const d = res.data;
         const DEFAULT_STADIUM_ZONES: VenueZone[] = [

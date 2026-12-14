@@ -75,12 +75,15 @@ export const AttendeeEvents: React.FC = () => {
               className="p-0 overflow-hidden bg-ag-surface border-ag-border shadow-md"
             >
             {/* Event Cover Photo */}
-            <div className="h-40 relative bg-ag-black">
-              <img
-                src={event.cover_image_url}
-                alt={event.title}
-                className="w-full h-full object-cover"
-              />
+            <div className="h-40 relative bg-gradient-to-br from-ag-blue/30 via-ag-surface to-ag-green/20">
+              {event.cover_image_url && (
+                <img
+                  src={event.cover_image_url}
+                  alt=""
+                  className="w-full h-full object-cover"
+                  onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                />
+              )}
               <div className="absolute inset-0 bg-gradient-to-t from-ag-black via-ag-black/40 to-transparent" />
               <div className="absolute bottom-3 left-3 right-3 text-white">
                 {event.status === 'live' && (

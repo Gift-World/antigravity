@@ -92,6 +92,16 @@ supabase functions deploy generate-post-event-report
 supabase functions deploy calculate-zone-density   # retired stub; overwrites the old version
 ```
 
+### Fresh Supabase project (fastest path)
+
+1. In the SQL Editor run `supabase/setup/01_schema.sql` (all migrations, in order), then optionally `supabase/setup/02_seed_platform.sql` (realistic demo data: Pulse Events Kenya, 5 events, 1,580 tickets, density history).
+2. Give yourself access: run
+   `INSERT INTO public.org_invites (organization_id, email, full_name, role) VALUES ('a1111111-1111-1111-1111-111111111111', 'you@example.com', 'Your Name', 'org_admin');`
+   then sign up in the app with that email and confirm it. You land in the organisation as admin. Invite staff the same way (`event_manager`, `security`, `medical`).
+3. Deploy the edge functions. With the CLI use the commands below; in the dashboard editor paste the single-file builds from `supabase/dashboard-deploy/`. Turn "Verify JWT with legacy secret" off for all of them: each one authenticates the caller itself, and the M-Pesa callback checks its own token.
+4. Auth → URL Configuration: set the Site URL to your app and allow `https://your-app/**` as a redirect.
+5. Put the project URL and anon (or publishable) key in `.env.local` locally and in your Vercel project settings.
+
 ### Security model (short)
 
 - The browser only ever holds the public anon key. The service-role key lives only in edge-function secrets.

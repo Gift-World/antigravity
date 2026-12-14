@@ -16,11 +16,29 @@ export function json(body: unknown, status = 200): Response {
   });
 }
 
+/** Reads Supabase's new JSON key dictionaries (SUPABASE_PUBLISHABLE_KEYS /
+ * SUPABASE_SECRET_KEYS), falling back to the legacy JWT keys. */
+function projectKey(jsonVar: string, legacyVar: string): string {
+  const raw = Deno.env.get(jsonVar);
+  if (raw) {
+    try {
+      const keys = JSON.parse(raw) as Record<string, string>;
+      const key = keys.default ?? Object.values(keys)[0];
+      if (key) return key;
+    } catch (_) {
+      // not JSON: fall through to the legacy key
+    }
+  }
+  const legacy = Deno.env.get(legacyVar);
+  if (!legacy) throw new Error(`Missing ${jsonVar} / ${legacyVar}`);
+  return legacy;
+}
+
 /** A client that acts AS the caller, so row level security decides what they can do. */
 export async function callerClient(req: Request): Promise<{ client: SupabaseClient; authUserId: string } | Response> {
   const authHeader = req.headers.get("Authorization") ?? "";
   if (!authHeader.startsWith("Bearer ")) return json({ success: false, error: "Sign in required" }, 401);
-  const client = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+  const client = createClient(Deno.env.get("SUPABASE_URL")!, projectKey("SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_ANON_KEY"), {
     global: { headers: { Authorization: authHeader } },
     auth: { persistSession: false },
   });
@@ -31,7 +49,7 @@ export async function callerClient(req: Request): Promise<{ client: SupabaseClie
 
 /** Service-role client. Only for trusted server work (payment callbacks). */
 export function serviceClient(): SupabaseClient {
-  return createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+  return createClient(Deno.env.get("SUPABASE_URL")!, projectKey("SUPABASE_SECRET_KEYS", "SUPABASE_SERVICE_ROLE_KEY"), {
     auth: { persistSession: false },
   });
 }
