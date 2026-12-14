@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { useAppStore } from '@/lib/store';
 import { getDensityColor } from '@/lib/density';
-import { VenueZone, ZoneDensityReading } from '@/types/database';
+import { ZoneType, VenueZone, ZoneDensityReading } from '@/types/database';
 import { AlertTriangle, ShieldAlert, HeartPulse, Smartphone, MapPin } from 'lucide-react';
 import { ZoneDetailModal } from './ZoneDetailModal';
 import { formatNumber } from '@/lib/utils';
@@ -145,6 +145,33 @@ export const VenueHeatmap: React.FC = () => {
     },
   };
 
+  // The drawing is a generic stadium template. Each venue zone is placed in
+  // the next free slot of its type (gates in gate slots, floors in floor slots),
+  // so venues created by organisers render too, not only the seeded one.
+  const slotZoneType: ZoneType[] = DEFAULT_STADIUM_ZONES.map((z) => z.zone_type);
+  const slotShapes = DEFAULT_STADIUM_ZONES.map((z) => zoneSVGMappings[z.id]);
+  const placedShapes: Record<string, (typeof slotShapes)[number]> = {};
+  {
+    const used = new Set<number>();
+    const ordered = [...zones].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+    for (const zone of ordered) {
+      if (zoneSVGMappings[zone.id]) {
+        placedShapes[zone.id] = zoneSVGMappings[zone.id];
+        used.add(DEFAULT_STADIUM_ZONES.findIndex((z) => z.id === zone.id));
+        continue;
+      }
+      let slot = slotZoneType.findIndex((t, i) => t === zone.zone_type && !used.has(i));
+      if (slot === -1) slot = slotZoneType.findIndex((_, i) => !used.has(i));
+      if (slot === -1) continue; // more zones than template slots
+      used.add(slot);
+      placedShapes[zone.id] = {
+        ...slotShapes[slot],
+        displayName: zone.name.replace(/\s*\(.*\)\s*/, '') || zone.name,
+        capacity: zone.capacity,
+      };
+    }
+  }
+
   const getReadingForZone = (zoneId: string): ZoneDensityReading => {
     return (
       densityReadings.find((r) => r.zone_id === zoneId) || {
@@ -187,13 +214,13 @@ export const VenueHeatmap: React.FC = () => {
         {/* Friendly Legend */}
         <div className="flex items-center gap-4 text-xs">
           <span className="flex items-center gap-1.5 text-ag-green font-medium">
-            <span className="w-2.5 h-2.5 rounded-full bg-ag-green" /> Safe (&lt;70%)
+            <span className="w-2.5 h-2.5 rounded-full bg-ag-green" /> Safe (&lt;3/m²)
           </span>
           <span className="flex items-center gap-1.5 text-ag-yellow font-medium">
-            <span className="w-2.5 h-2.5 rounded-full bg-ag-yellow" /> Caution (70-90%)
+            <span className="w-2.5 h-2.5 rounded-full bg-ag-yellow" /> Caution (3–{activeEvent?.safety_config?.density_warning ?? 4.5}/m²)
           </span>
           <span className="flex items-center gap-1.5 text-ag-red font-bold animate-pulse">
-            <span className="w-2.5 h-2.5 rounded-full bg-ag-red" /> Danger (&gt;90%)
+            <span className="w-2.5 h-2.5 rounded-full bg-ag-red" /> Danger (≥{activeEvent?.safety_config?.density_warning ?? 4.5}/m²)
           </span>
         </div>
       </div>
@@ -243,7 +270,7 @@ export const VenueHeatmap: React.FC = () => {
 
           {/* Zones */}
           {zones.map((zone) => {
-            const svgData = zoneSVGMappings[zone.id];
+            const svgData = placedShapes[zone.id];
             if (!svgData) return null;
 
             const reading = getReadingForZone(zone.id);

@@ -89,7 +89,7 @@ export const TicketManagement: React.FC = () => {
             Smart Ticket & Cryptographic QR Vault
           </h2>
           <p className="text-xs text-ag-text-secondary font-mono">
-            Anti-counterfeit SHA-256 device-bound passes with Safaricom Daraja M-Pesa ledger
+            Server-signed, single-entry passes with an M-Pesa receipt for every sale
           </p>
         </div>
 
@@ -225,7 +225,7 @@ export const TicketManagement: React.FC = () => {
               </div>
             </div>
             <p className="text-xs text-ag-text-secondary">
-              Cryptographically device-bound pass verified for single entry at Gate A, B, C, or D.
+              Server-signed pass. Valid for one entry at any gate of this venue.
             </p>
           </div>
         </Modal>
@@ -236,7 +236,7 @@ export const TicketManagement: React.FC = () => {
         isOpen={isBulkModalOpen}
         onClose={() => setIsBulkModalOpen(false)}
         title="Bulk Corporate Ticket Generator"
-        description="Issue cryptographic device-bound passes for sponsors and VIP delegations"
+        description="Issue signed complimentary passes for sponsors, artists and VIP guests"
       >
         <form onSubmit={handleBulkGenerate} className="space-y-4">
           <Input

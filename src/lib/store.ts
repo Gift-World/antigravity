@@ -35,6 +35,7 @@ import { soundManager } from '@/lib/audio';
 import { createTicketQRPayload, getDeviceFingerprint } from '@/lib/qr';
 import { triggerMpesaSTKPush } from '@/lib/mpesa';
 import { supabaseService } from '@/lib/supabaseService';
+import { buildDemoDataset } from '@/lib/demoData';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 
 interface AppState {
@@ -227,7 +228,32 @@ export const useAppStore = create<AppState>((set, get) => ({
   // Initial Data Fetcher from Supabase (with Realtime multi-browser sync)
   initData: async () => {
     if (!isSupabaseConfigured) {
-      set({ isLoadingInitialData: false, isSupabaseConnected: false });
+      // Demo mode: a realistic live event so the product can be explored.
+      const demo = buildDemoDataset();
+      set({
+        isLoadingInitialData: false,
+        isSupabaseConnected: false,
+        isAuthenticated: false,
+        currentOrg: demo.organization,
+        users: demo.users,
+        currentUser: demo.currentUser,
+        venues: demo.venues,
+        events: demo.events,
+        activeEventId: demo.activeEventId,
+        tickets: demo.tickets,
+        densityReadings: demo.densityReadings,
+        incidents: demo.incidents,
+        alerts: demo.alerts,
+        wallets: demo.wallets,
+        transactions: demo.transactions,
+        eventTasks: demo.eventTasks,
+        eventSuppliers: demo.eventSuppliers,
+        eventBudgetLines: demo.eventBudgetLines,
+        eventPayments: demo.eventPayments,
+        readinessChecks: demo.readinessChecks,
+        scansPerMinuteByGate: demo.scansPerMinuteByGate,
+        isSimulationActive: true,
+      });
       return;
     }
     try {

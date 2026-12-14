@@ -56,7 +56,7 @@ export const AttendeeTicket: React.FC = () => {
         <div className="flex items-center justify-between pb-3 border-b border-ag-border text-xs">
           <div className="flex items-center gap-1.5 text-ag-green font-bold">
             <ShieldCheck className="w-4 h-4" />
-            <span>DEVICE-BOUND PASS</span>
+            <span>SIGNED PASS · SINGLE ENTRY</span>
           </div>
           <Badge variant="blue" size="sm">
             {userTicket.tier} TIER

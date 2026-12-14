@@ -52,7 +52,7 @@ export const AttendeeEvents: React.FC = () => {
           Discover Live Events with Zero Safety Compromise
         </h2>
         <p className="text-xs text-ag-text-secondary font-mono">
-          Real-time crush prevention, unforgeable device-bound tickets, and built-in anti-theft Guardian Mode.
+          Real-time crush prevention, server-signed tickets that cannot be copied in, and built-in anti-theft Guardian Mode.
         </p>
       </div>
 

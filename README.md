@@ -21,8 +21,8 @@ Click the button below to deploy your own instance of ANTIGRAVITY to Vercel in 6
 ## 🚀 Key Modules & Capabilities
 
 ### 1. Live Event Command Center (NASA Mission Control)
-- **13-Sector Venue Heatmap**: Real-time spatial density ($people/m^2$) across stadium zones (Gates A–D, Main Floor North, VIP East/West, Stage Pit, Medical Posts, Food Court).
-- **Autonomous Safety Directives**: Triggers warning audio at $4.5/m^2$, auto-commands emergency gate release at $5.5/m^2$ before crushes occur.
+- **Venue Heatmap**: Live density (people/m²) per zone from steward headcounts (and later cameras/sensors), plus venue occupancy from gate scans.
+- **Automatic Safety Alerts**: The database raises a warning at 4.5/m² and a critical alert plus a crush-risk incident at 5.5/m²; gates refuse entry when the venue reaches safe capacity.
 - **Gate Flow Radar**: Dual bar chart tracking ingress vs egress throughput per minute and highlighting bottlenecks.
 - **Tactical Comms Broadcaster**: Push instantaneous notifications to Security Squads, Paramedics, or specific Stadium Sectors.
 - **Web Audio Synthesizer**: Zero-dependency programmatic sound generator for scan chimes, warning pulses, and mission-control sirens.
@@ -33,7 +33,7 @@ Click the button below to deploy your own instance of ANTIGRAVITY to Vercel in 6
 - Offline sync queue for intermittent 3G stadium connectivity.
 
 ### 3. Attendee Mobile App (`/app`)
-- **Smart Passes**: Unforgeable SHA-256 device-bound QR passes.
+- **Smart Passes**: QR passes signed on the server and valid for one entry.
 - **Guardian Mode**: Anti-theft BLE tethering with high-decibel alarm, tamper lock screen, and GPS location streaming.
 - **Cashless Wristband Wallet**: M-Pesa STK push top-ups and instant 1-tap food/drink purchases.
 - **Live Safety Exit Beacon**: Real-time crowd radar with dynamic directional compass pointing to nearest uncongested exit.
@@ -57,30 +57,47 @@ npm install --legacy-peer-deps
 ```
 
 ### 2. Configure Environment Variables
-Create a `.env` file in the root directory:
+Create a `.env.local` file in the root directory (see `.env.example`):
 ```env
 VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
 ```
-*(Note: ANTIGRAVITY includes a built-in reactive simulation engine that works out-of-the-box in standalone demo mode if Supabase credentials are not provided).*
+*(Without Supabase credentials the app runs in demo mode with a realistic live event and a crowd simulation. The simulation never runs against a real database.)*
 
 ### 3. Database & Edge Functions (Supabase)
-1. Run the migration script in your Supabase SQL Editor:
-   ```
-   supabase/migrations/20260828000000_init_antigravity.sql
-   ```
-2. Populate the seed data for Nyayo Stadium & Afrobeats Festival:
-   ```
-   supabase/seed.sql
-   ```
-3. Deploy Edge Functions (Optional):
-   ```bash
-   supabase functions deploy process-gate-scan
-   supabase functions deploy process-mpesa-callback
-   supabase functions deploy calculate-zone-density
-   supabase functions deploy send-attendee-alert
-   supabase functions deploy generate-post-event-report
-   ```
+
+Apply every file in `supabase/migrations/` in order (Supabase CLI: `supabase link --project-ref <ref>` then `supabase db push`, or paste them into the SQL Editor in filename order). Key migrations:
+
+| Migration | What it does |
+|---|---|
+| `20261214000000_security_lockdown.sql` | Identity-bound row level security on every table, server-signed ticket QR codes, atomic `scan_ticket()`, `wallet_purchase()`, `claim_free_ticket()` |
+| `20261214000100_mpesa_settlement.sql` | Server-side ticket pricing and idempotent M-Pesa settlement |
+| `20261214000200_real_crowd_density.sql` | `record_zone_headcount()`, `gate_flow()` and automatic capacity alerts |
+
+`supabase/seed.sql` is demo data only. Do not load it into a production project.
+
+Set the edge-function secrets, then deploy:
+
+```bash
+supabase secrets set APP_ORIGIN=https://your-app.vercel.app \
+  MPESA_ENV=sandbox MPESA_SHORTCODE=174379 MPESA_PASSKEY=... \
+  MPESA_CONSUMER_KEY=... MPESA_CONSUMER_SECRET=... \
+  MPESA_CALLBACK_TOKEN=$(openssl rand -hex 32)
+
+supabase functions deploy mpesa-stk-push
+supabase functions deploy process-mpesa-callback --no-verify-jwt
+supabase functions deploy process-gate-scan
+supabase functions deploy send-attendee-alert
+supabase functions deploy generate-post-event-report
+supabase functions deploy calculate-zone-density   # retired stub; overwrites the old version
+```
+
+### Security model (short)
+
+- The browser only ever holds the public anon key. The service-role key lives only in edge-function secrets.
+- Row level security decides every read and write: organisation staff see their own organisation, field staff operate their live events, event workspaces get their slice, attendees see their own tickets and wallet.
+- Ticket QR codes are HMAC-signed inside Postgres with a key the browser never sees. `scan_ticket()` checks signature, staff authority, venue capacity and single use in one transaction.
+- Money is never written by the browser. Tickets and wallet credits come only from a verified M-Pesa callback (`complete_payment_intent`), priced from the database.
 
 ### 4. Start Development Server
 ```bash
