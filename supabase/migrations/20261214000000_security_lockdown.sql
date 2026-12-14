@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS private.app_secrets (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 INSERT INTO private.app_secrets (name, value)
-VALUES ('ticket_signing_key', encode(gen_random_bytes(32), 'hex'))
+VALUES ('ticket_signing_key', encode(sha256(gen_random_uuid()::text::bytea || gen_random_uuid()::text::bytea || clock_timestamp()::text::bytea), 'hex'))
 ON CONFLICT (name) DO NOTHING;
 
 -- --------------------------------------------------------------------------
@@ -316,7 +316,7 @@ CREATE POLICY "Managers delete events" ON public.events FOR DELETE TO authentica
 -- 5. Tickets: signed server-side, scanned atomically
 -- --------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION private.ticket_signature(p_ticket UUID)
-RETURNS TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = private, public AS $$
+RETURNS TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = private, public, extensions AS $$
   SELECT encode(hmac(p_ticket::text, (SELECT value FROM private.app_secrets WHERE name = 'ticket_signing_key'), 'sha256'), 'hex');
 $$;
 REVOKE ALL ON FUNCTION private.ticket_signature(UUID) FROM PUBLIC;

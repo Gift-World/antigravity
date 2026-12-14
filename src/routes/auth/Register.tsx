@@ -19,6 +19,7 @@ export const Register: React.FC = () => {
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [notice, setNotice] = useState('');
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,7 +33,8 @@ export const Register: React.FC = () => {
       setErrorMessage(result.error || 'We could not create your account. Please try again.');
       return;
     }
-    navigate(isAttendee ? '/login?next=/app' : '/login');
+    setNotice('Check your email to confirm your account, then sign in.');
+    window.setTimeout(() => navigate(isAttendee ? '/login?next=/app' : '/login'), 2500);
   };
 
   return (
@@ -101,6 +103,7 @@ export const Register: React.FC = () => {
             >
               {isAttendee ? 'Create Account' : 'Create Organization Account'}
             </Button>
+            {notice && <div className="rounded-lg border border-ag-green/30 bg-ag-green-dim px-3 py-2 text-xs text-ag-green">{notice}</div>}
             {errorMessage && <div className="rounded-lg border border-ag-red/30 bg-ag-red-dim px-3 py-2 text-xs text-ag-red">{errorMessage}</div>}
           </form>
         </Card>

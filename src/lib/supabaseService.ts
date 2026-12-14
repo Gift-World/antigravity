@@ -78,6 +78,7 @@ export const supabaseService = {
         email,
         password,
         options: {
+          emailRedirectTo: typeof window !== 'undefined' ? `${window.location.origin}/login` : undefined,
           data: {
             full_name: fullName,
             org_name: orgName,
@@ -108,6 +109,17 @@ export const supabaseService = {
   /** Accept every outstanding invitation for the signed-in person's verified
    * email. The database function performs the membership and audit write in one
    * transaction so a browser can never grant itself a workspace. */
+  /** Joins the organisation that invited this (confirmed) email, if any. */
+  async acceptMyOrgInvite(): Promise<boolean> {
+    try {
+      const { data, error } = await supabase.rpc('accept_my_org_invite');
+      if (error) throw error;
+      return Boolean(data);
+    } catch (err) {
+      return false;
+    }
+  },
+
   async acceptMyEventAccessInvites(): Promise<number> {
     try {
       const { data, error } = await supabase.rpc('accept_my_event_access_invites');

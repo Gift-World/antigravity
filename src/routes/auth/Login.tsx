@@ -30,6 +30,7 @@ export const Login: React.FC = () => {
       setIsLoading(false);
       return;
     }
+    await supabaseService.acceptMyOrgInvite();
     await supabaseService.acceptMyEventAccessInvites();
     const profile = await supabaseService.getAuthenticatedProfile();
     if (!profile) {
