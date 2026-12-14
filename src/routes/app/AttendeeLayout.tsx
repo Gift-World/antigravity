@@ -10,7 +10,12 @@ import { UserRole } from '@/types/database';
 
 export const AttendeeLayout: React.FC = () => {
   const navigate = useNavigate();
-  const { currentUser, setUserRole } = useAppStore();
+  const { currentUser, setUserRole, alerts, events } = useAppStore();
+  // The latest message for guests at a live event, shown on every tab.
+  const liveIds = new Set(events.filter((e) => e.status === 'live').map((e) => e.id));
+  const guestMessage = alerts.find(
+    (a) => liveIds.has(a.event_id) && ['attendees_all', 'attendees_zone', 'all'].includes(a.target_audience) && Date.now() - new Date(a.created_at).getTime() < 30 * 60000
+  );
 
   const handleRoleChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const role = e.target.value as UserRole;
@@ -61,6 +66,12 @@ export const AttendeeLayout: React.FC = () => {
         </header>
 
         {/* Content Outlet */}
+        {guestMessage && (
+          <div className="mx-4 mt-4 rounded-xl border border-ag-yellow/40 bg-[#241C0E] px-4 py-3" role="status" aria-live="polite">
+            <div className="text-xs font-semibold text-[#E9CE9A]">From the event team · {new Date(guestMessage.created_at).toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2-digit', hour12: false })}</div>
+            <div className="text-[15px] font-semibold text-white mt-0.5">{guestMessage.message}</div>
+          </div>
+        )}
         <main className="flex-1 pb-24 p-4 overflow-y-auto">
           <Outlet />
         </main>

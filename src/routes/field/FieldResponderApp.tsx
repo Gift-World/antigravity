@@ -3,7 +3,7 @@
 // sun, patchy signal. So: light screen, the task from control first, counting
 // in one tap, two giant buttons (Report, SOS), Kiswahili or English.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Minus, Plus, AlertTriangle, Siren, Check, WifiOff, Languages } from 'lucide-react';
+import { Minus, Plus, AlertTriangle, Siren, Check, WifiOff, Languages, Clock } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { supabaseService } from '@/lib/supabaseService';
 import { computeZoneStates, shortName, zoneArea } from '@/lib/situation';
@@ -14,7 +14,7 @@ import type { IncidentType, ZoneDensityReading } from '@/types/database';
 type Lang = 'en' | 'sw';
 const T = {
   en: {
-    online: 'Online', offline: 'Offline: will send when signal returns', task: 'Your task · from control', noTask: 'No task right now',
+    startShift: 'Start shift', endShift: 'End shift', onShift: 'On shift since', offShift: 'Not on shift', online: 'Online', offline: 'Offline: will send when signal returns', task: 'Your task · from control', noTask: 'No task right now',
     keepCounting: 'Control has your update. Keep counting every 5 minutes.', done: 'Done', count: 'Count people here',
     send: 'Send count', zone: 'Zone', lastSent: 'Last sent', never: 'Not counted yet', report: 'Report', sos: 'Hold for SOS',
     sosSent: 'SOS sent. Help is coming.', whatHappened: 'What happened?', where: 'Where?', sendReport: 'Send report',
@@ -22,7 +22,7 @@ const T = {
     types: { medical: 'Medical', fight: 'Fight', crush_risk: 'Crowd pushing', phone_theft: 'Theft', gate_breach: 'Gate breach', other: 'Other' },
   },
   sw: {
-    online: 'Mtandaoni', offline: 'Hakuna mtandao: itatumwa mtandao ukirudi', task: 'Kazi yako · kutoka kituo', noTask: 'Hakuna kazi sasa',
+    startShift: 'Anza zamu', endShift: 'Maliza zamu', onShift: 'Kazini tangu', offShift: 'Hauko zamuni', online: 'Mtandaoni', offline: 'Hakuna mtandao: itatumwa mtandao ukirudi', task: 'Kazi yako · kutoka kituo', noTask: 'Hakuna kazi sasa',
     keepCounting: 'Kituo kimepokea. Endelea kuhesabu kila dakika 5.', done: 'Imekamilika', count: 'Hesabu watu hapa',
     send: 'Tuma idadi', zone: 'Eneo', lastSent: 'Ilitumwa', never: 'Bado haijahesabiwa', report: 'Ripoti', sos: 'Shikilia kwa SOS',
     sosSent: 'SOS imetumwa. Msaada unakuja.', whatHappened: 'Nini kimetokea?', where: 'Wapi?', sendReport: 'Tuma ripoti',
@@ -56,6 +56,33 @@ export const FieldResponderApp: React.FC = () => {
   const [sosProgress, setSosProgress] = useState(0);
   const [sosSent, setSosSent] = useState(false);
   const sosTimer = useRef<number | null>(null);
+  // Clock in and out: hours become pay on the organiser's Money screen.
+  const [shiftStart, setShiftStart] = useState<string | null>(null);
+  const [shiftBusy, setShiftBusy] = useState(false);
+  useEffect(() => {
+    if (!event || !isSupabaseConnected) return;
+    supabaseService.fetchShifts(event.id).then((rows) => {
+      const open = rows.find((r) => r.status === 'open' && r.user_id === currentUser.id);
+      setShiftStart(open ? open.started_at : null);
+    });
+  }, [event?.id, isSupabaseConnected, currentUser.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleShift = async () => {
+    if (!event) return;
+    setShiftBusy(true);
+    try {
+      if (shiftStart) {
+        if (isSupabaseConnected) await supabaseService.endShift(event.id);
+        setShiftStart(null);
+      } else {
+        const started = isSupabaseConnected ? (await supabaseService.startShift(event.id)).started_at : new Date().toISOString();
+        setShiftStart(started);
+      }
+    } catch (err: any) {
+      setNotice(err.message || 'Could not update your shift.');
+    } finally {
+      setShiftBusy(false);
+    }
+  };
 
   useEffect(() => localStorage.setItem('ag_lang', lang), [lang]);
   useEffect(() => {
@@ -197,6 +224,21 @@ export const FieldResponderApp: React.FC = () => {
             )}
           </div>
         </header>
+
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#DDE1E6] bg-white px-4 py-3">
+          <div className="flex items-center gap-2 text-[15px]">
+            <Clock className="w-5 h-5 text-[#5B6470]" />
+            {shiftStart ? (
+              <span><span className="text-[#5B6470]">{t.onShift}</span> <span className="font-semibold tabular">{new Date(shiftStart).toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2-digit', hour12: false })}</span></span>
+            ) : (
+              <span className="text-[#5B6470]">{t.offShift}</span>
+            )}
+          </div>
+          <button type="button" onClick={toggleShift} disabled={shiftBusy || !event}
+            className={`h-10 px-4 rounded-xl text-[15px] font-semibold disabled:opacity-50 ${shiftStart ? 'border border-[#C9CFD6] bg-white text-[#111418]' : 'bg-[#1F5FD6] text-white'}`}>
+            {shiftStart ? t.endShift : t.startShift}
+          </button>
+        </div>
 
         <div className={`flex items-center gap-2 text-[13px] ${online ? 'text-[#5B6470]' : 'text-[#B42520] font-semibold'}`}>
           {online ? <span className="w-2 h-2 rounded-full bg-[#1F9D55]" /> : <WifiOff className="w-4 h-4" />}

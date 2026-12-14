@@ -17,6 +17,7 @@ import { TicketManagement } from '@/routes/dashboard/tickets/TicketManagement';
 import { IncidentsPage } from '@/routes/dashboard/incidents/IncidentsPage';
 import { AnalyticsReports } from '@/routes/dashboard/analytics/AnalyticsReports';
 import { TeamManagement } from '@/routes/dashboard/team/TeamManagement';
+import { MoneyPage } from '@/routes/dashboard/money/MoneyPage';
 import { SettingsPage } from '@/routes/dashboard/settings/SettingsPage';
 import { ScannerApp } from '@/routes/scanner/ScannerApp';
 import { AttendeeLayout } from '@/routes/app/AttendeeLayout';
@@ -120,6 +121,7 @@ export const App: React.FC = () => {
             <Route path="incidents" element={<IncidentsPage />} />
             <Route path="analytics" element={<AnalyticsReports />} />
             <Route path="team" element={<TeamManagement />} />
+            <Route path="money" element={<MoneyPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
         </Route>

@@ -1,6 +1,9 @@
 // src/routes/scanner/ScannerApp.tsx
 import React, { useState, useEffect, useRef } from 'react';
 import { useAppStore } from '@/lib/store';
+import { supabaseService } from '@/lib/supabaseService';
+import { zoneArea } from '@/lib/situation';
+import type { ZoneDensityReading } from '@/types/database';
 import { soundManager } from '@/lib/audio';
 import { parseQRPayload } from '@/lib/qr';
 import { Ticket } from '@/types/database';
@@ -38,6 +41,17 @@ export const ScannerApp: React.FC = () => {
   }>({ status: 'idle' });
 
   const [isScanning, setIsScanning] = useState(false);
+  // Main gate = admit to the venue. Zone checkpoint = count people in and out
+  // of one crowd zone, so its headcount measures itself.
+  const [mode, setMode] = useState<'gate' | 'zone'>('gate');
+  const crowdZones = (activeEvent?.venue?.zones || []).filter((z) => !['entry_gate', 'exit_gate', 'parking'].includes(z.zone_type));
+  const [zoneId, setZoneId] = useState('');
+  const [zoneDir, setZoneDir] = useState<'in' | 'out'>('in');
+  const [zoneCount, setZoneCount] = useState<number | null>(null);
+  const demoInside = useRef<Record<string, Set<string>>>({});
+  // The camera callback is created once; read live settings through a ref.
+  const settingsRef = useRef({ mode, zoneId, zoneDir, selectedGate });
+  settingsRef.current = { mode, zoneId: zoneId || crowdZones[0]?.id || '', zoneDir, selectedGate };
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const html5QrCodeRef = useRef<Html5Qrcode | null>(null);
 
@@ -71,13 +85,45 @@ export const ScannerApp: React.FC = () => {
         return;
       }
 
-      const res = await processGateScan({
-        ticketId: parsed.tid,
-        gateId: selectedGate,
-        qrHash: parsed.hash,
-        staffId: currentUser.id,
-        direction: 'in',
-      });
+      const live = settingsRef.current;
+      let res: { success: boolean; reason?: string; message: string; ticket?: Ticket; zone_count?: number };
+      if (live.mode === 'zone') {
+        if (useAppStore.getState().isSupabaseConnected) {
+          res = await supabaseService.zonePass(parsed.tid, parsed.hash, live.zoneId, live.zoneDir);
+        } else {
+          // Demo: same rules as the database, kept on this device.
+          const st = useAppStore.getState();
+          const t = st.tickets.find((x) => x.id === parsed.tid);
+          const zone = crowdZones.find((z) => z.id === live.zoneId);
+          const inside = (demoInside.current[live.zoneId] ||= new Set());
+          const last = st.densityReadings.find((r) => r.zone_id === live.zoneId);
+          const base = last?.estimated_count ?? inside.size;
+          if (!t || t.qr_code_hash !== parsed.hash) res = { success: false, reason: 'invalid_hash', message: 'Fake ticket.' };
+          else if (t.status !== 'scanned') res = { success: false, reason: 'not_inside', message: 'Not checked in at the main gate.' };
+          else if (live.zoneDir === 'in' && inside.has(t.id)) res = { success: false, reason: 'already_inside', message: 'Already in this zone.' };
+          else {
+            if (live.zoneDir === 'in') inside.add(t.id); else inside.delete(t.id);
+            const people = Math.max(0, base + (live.zoneDir === 'in' ? 1 : -1));
+            const d = zone ? Math.round((people / zoneArea(zone)) * 100) / 100 : 0;
+            const reading: ZoneDensityReading = {
+              id: `cp_${Date.now()}`, event_id: activeEvent!.id, zone_id: live.zoneId, timestamp: new Date().toISOString(),
+              estimated_count: people, density_per_sqm: d, risk_level: d >= 5.5 ? 'critical' : d >= 4.5 ? 'warning' : d >= 3 ? 'elevated' : 'safe', source: 'scan_count',
+            };
+            useAppStore.setState((s0) => ({ densityReadings: [reading, ...s0.densityReadings] }));
+            res = { success: true, reason: live.zoneDir === 'in' ? 'entered_zone' : 'left_zone', message: `${live.zoneDir === 'in' ? 'Into' : 'Out of'} ${zone?.name || 'zone'}`, ticket: t, zone_count: people };
+          }
+        }
+        if (typeof res.zone_count === 'number') setZoneCount(res.zone_count);
+        if (res.success) soundManager.playScanSuccess(); else soundManager.playScanError();
+      } else {
+        res = await processGateScan({
+          ticketId: parsed.tid,
+          gateId: live.selectedGate,
+          qrHash: parsed.hash,
+          staffId: currentUser.id,
+          direction: 'in',
+        });
+      }
 
       if (res.success) {
         buzz([60]);
@@ -102,6 +148,10 @@ export const ScannerApp: React.FC = () => {
               wrong_gate: 'Wrong venue',
               event_closed: 'Event closed',
               not_found: 'Unknown ticket',
+              zone_full: 'Zone full: hold',
+              already_inside: 'Already in',
+              not_inside: 'Not checked in',
+              wrong_zone: 'Wrong zone',
             } as Record<string, string>)[res.reason || ''] || 'Not allowed',
           message: res.message,
         });
@@ -197,8 +247,8 @@ export const ScannerApp: React.FC = () => {
       {scanResult.status === 'success' && (
         <div className="fixed inset-0 z-50 bg-[#1E8A57] flex flex-col items-center justify-center p-6 text-white text-center" role="status">
           <CheckCircle2 className="w-28 h-28 mb-4" aria-hidden="true" />
-          <h1 className="font-bold text-6xl">Go in</h1>
-          <div className="mt-3 text-2xl font-semibold">{scanResult.ticket?.tier || 'Valid ticket'}</div>
+          <h1 className="font-bold text-6xl">{mode === 'zone' && zoneDir === 'out' ? 'Out' : 'Go in'}</h1>
+          <div className="mt-3 text-2xl font-semibold">{mode === 'zone' ? scanResult.message : scanResult.ticket?.tier || 'Valid ticket'}</div>
         </div>
       )}
       {scanResult.status === 'error' && (
@@ -212,9 +262,10 @@ export const ScannerApp: React.FC = () => {
       <div className="w-full max-w-md flex flex-col gap-4">
         <header className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-[13px] text-ag-text-secondary truncate">{activeEvent?.title || 'No event'}</div>
+            <div className="text-[13px] text-ag-text-secondary truncate">{activeEvent?.title || 'No event'}{mode === 'zone' ? ' · zone checkpoint' : ''}</div>
             <label htmlFor="gate" className="sr-only">Gate</label>
             <select
+              hidden={mode === 'zone'}
               id="gate"
               value={selectedGate}
               onChange={(e) => setSelectedGate(e.target.value)}
@@ -237,6 +288,33 @@ export const ScannerApp: React.FC = () => {
           </div>
         </header>
 
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-ag-surface border border-ag-border p-1" role="radiogroup" aria-label="Scanner mode">
+          {(['gate', 'zone'] as const).map((m) => (
+            <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
+              className={`h-10 rounded-lg text-sm font-semibold ${mode === m ? 'bg-white text-black' : 'text-ag-text-secondary'}`}>
+              {m === 'gate' ? 'Main gate' : 'Zone checkpoint'}
+            </button>
+          ))}
+        </div>
+
+        {mode === 'zone' && (
+          <div className="flex gap-2">
+            <label htmlFor="cpzone" className="sr-only">Zone</label>
+            <select id="cpzone" value={settingsRef.current.zoneId} onChange={(e) => { setZoneId(e.target.value); setZoneCount(null); }}
+              className="flex-1 min-w-0 h-11 bg-ag-surface border border-ag-border text-white text-base font-semibold rounded-lg px-3">
+              {crowdZones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+            </select>
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-ag-surface border border-ag-border p-1" role="radiogroup" aria-label="Direction">
+              {(['in', 'out'] as const).map((d) => (
+                <button key={d} type="button" role="radio" aria-checked={zoneDir === d} onClick={() => setZoneDir(d)}
+                  className={`h-9 px-4 rounded-md text-sm font-semibold ${zoneDir === d ? 'bg-white text-black' : 'text-ag-text-secondary'}`}>
+                  {d === 'in' ? 'In' : 'Out'}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <button
           type="button"
           onClick={() => { if (!isScanning) startCamera(); }}
@@ -257,8 +335,8 @@ export const ScannerApp: React.FC = () => {
 
         <div className="grid grid-cols-2 gap-3">
           <div className="rounded-2xl border border-ag-border bg-ag-surface p-4">
-            <div className="text-[13px] text-ag-text-secondary">Let in on this phone</div>
-            <div className="text-3xl font-bold tabular mt-0.5">{admittedHere}</div>
+            <div className="text-[13px] text-ag-text-secondary">{mode === 'zone' ? 'In this zone now' : 'Let in on this phone'}</div>
+            <div className="text-3xl font-bold tabular mt-0.5">{mode === 'zone' ? (zoneCount === null ? '—' : zoneCount.toLocaleString('en-KE')) : admittedHere}</div>
           </div>
           <div className="rounded-2xl border border-ag-border bg-ag-surface p-4">
             <div className="text-[13px] text-ag-text-secondary">Venue full</div>

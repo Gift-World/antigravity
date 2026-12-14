@@ -26,6 +26,8 @@ import {
   EventReadinessCheck,
   EventCommandDecision,
   EventIntegration,
+  StaffShift,
+  Payout,
 } from '@/types/database';
 
 export interface SupabaseDataset {
@@ -232,6 +234,54 @@ export const supabaseService = {
       flow[row.gate_id] = { in: Number(row.in_per_minute), out: Number(row.out_per_minute) };
     }
     return flow;
+  },
+
+  /** Zone checkpoint tap: the zone's headcount comes from these scans. */
+  async zonePass(ticketId: string, signature: string, zoneId: string, direction: 'in' | 'out') {
+    const { data, error } = await supabase.rpc('record_zone_pass', {
+      p_ticket_id: ticketId, p_signature: signature, p_zone_id: zoneId, p_direction: direction,
+    });
+    if (error) return { success: false, reason: 'error', message: error.message } as ScanResult & { zone_count?: number };
+    return data as ScanResult & { zone_count?: number };
+  },
+
+  async startShift(eventId: string): Promise<StaffShift> {
+    const { data, error } = await supabase.rpc('start_my_shift', { p_event_id: eventId });
+    if (error) throw new Error(error.message);
+    return data as StaffShift;
+  },
+
+  async endShift(eventId: string): Promise<StaffShift> {
+    const { data, error } = await supabase.rpc('end_my_shift', { p_event_id: eventId });
+    if (error) throw new Error(error.message);
+    return data as StaffShift;
+  },
+
+  async fetchShifts(eventId: string): Promise<StaffShift[]> {
+    const { data } = await supabase.from('staff_shifts').select('*').eq('event_id', eventId).order('started_at', { ascending: false });
+    return (data as StaffShift[]) || [];
+  },
+
+  async setShiftRate(eventId: string, userId: string, rate: number) {
+    const { error } = await supabase.from('staff_shifts').update({ rate_per_hour: rate }).eq('event_id', eventId).eq('user_id', userId).neq('status', 'paid');
+    if (error) throw new Error(error.message);
+  },
+
+  async requestStaffPay(eventId: string): Promise<number> {
+    const { data, error } = await supabase.rpc('request_staff_pay', { p_event_id: eventId });
+    if (error) throw new Error(error.message);
+    return Number(data || 0);
+  },
+
+  async fetchPayouts(eventId: string): Promise<Payout[]> {
+    const { data } = await supabase.from('payouts').select('*').eq('event_id', eventId).order('created_at', { ascending: false });
+    return (data as Payout[]) || [];
+  },
+
+  async requestPayout(p: Omit<Payout, 'id' | 'created_at' | 'status' | 'mpesa_receipt' | 'sent_at'>): Promise<Payout> {
+    const { data, error } = await supabase.from('payouts').insert({ ...p, status: 'requested' }).select('*').single();
+    if (error) throw new Error(error.message);
+    return data as Payout;
   },
 
   async fetchTicket(ticketId: string): Promise<Ticket | null> {

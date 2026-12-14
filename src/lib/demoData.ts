@@ -189,6 +189,11 @@ export function buildDemoDataset() {
       message: 'Main Stage & Pit Barrier is at 4.7 people/m² (warning 4.5). Slow arrivals and send stewards.',
       target_audience: 'security', auto_generated: true, created_at: minutesAgo(3),
     },
+    {
+      id: 'demo_al_2', event_id: EVENT, zone_id: null, alert_type: 'custom', severity: 'info',
+      message: 'Headline act starts at 22:00. Water points are by every gate. Look after each other.',
+      target_audience: 'attendees_all', auto_generated: false, created_at: minutesAgo(6),
+    },
   ];
 
   const wallet: CashlessWallet = {

@@ -2,7 +2,7 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAppStore } from '@/lib/store';
-import { LayoutDashboard, Calendar, Building2, Users, Settings, Activity, ArrowUpRight, X, Ticket, ShieldAlert, BarChart3, ScanLine, Smartphone } from 'lucide-react';
+import { LayoutDashboard, Calendar, Building2, Users, Settings, Activity, ArrowUpRight, X, Ticket, ShieldAlert, BarChart3, ScanLine, Smartphone, Wallet } from 'lucide-react';
 
 export const DashboardSidebar: React.FC<{ isOpen?: boolean; onClose?: () => void }> = ({ isOpen = false, onClose }) => {
   const { activeEventId, events, currentUser } = useAppStore();
@@ -38,6 +38,7 @@ export const DashboardSidebar: React.FC<{ isOpen?: boolean; onClose?: () => void
     {
       title: 'After',
       links: [
+        { to: '/dashboard/money', label: 'Money', icon: <Wallet className="w-4 h-4" /> },
         { to: '/dashboard/incidents', label: 'Incidents', icon: <ShieldAlert className="w-4 h-4" /> },
         { to: '/dashboard/analytics', label: 'Reports', icon: <BarChart3 className="w-4 h-4" /> },
       ],

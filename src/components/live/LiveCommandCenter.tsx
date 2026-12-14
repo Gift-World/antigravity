@@ -4,10 +4,10 @@
 // then the next action, then everything else. Colour only ever means state.
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Maximize, Minimize, Volume2, VolumeX, Megaphone, Check, Undo2 } from 'lucide-react';
+import { ArrowLeft, Maximize, Minimize, Volume2, VolumeX, Megaphone, Check, Undo2, DoorOpen } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { useSimulationEngine } from '@/lib/simulation';
-import { buildSituation, zoneArea, type ActionItem, type ActionChoice, type Level } from '@/lib/situation';
+import { buildSituation, planExit, shortName, zoneArea, type ActionItem, type ActionChoice, type Level, type ExitWave } from '@/lib/situation';
 import { VenuePlan } from '@/components/live/VenuePlan';
 import { Button } from '@/components/ui/Button';
 
@@ -76,6 +76,7 @@ export const LiveCommandCenter: React.FC = () => {
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [lastSent, setLastSent] = useState<string | null>(null);
   const [undone, setUndone] = useState<Record<string, boolean>>({});
+  const [exitOpen, setExitOpen] = useState(false);
 
   const event = events.find((e) => e.id === (id || activeEventId)) || events.find((e) => e.status === 'live') || events[0];
 
@@ -165,6 +166,28 @@ export const LiveCommandCenter: React.FC = () => {
     setTimeout(() => setLastSent(null), 4000);
   };
 
+  const exitPlan = planExit(event, situation.zones);
+  const waveSent = (n: number) => commandDecisions.find((d) => d.event_id === event.id && d.audience === 'Exit plan' && d.title === `Exit wave ${n}`);
+  const sendWave = (w: ExitWave) => {
+    createCommandDecision({
+      event_id: event.id, title: `Exit wave ${w.number}`,
+      directive: w.zones.map((z) => `${shortName(z.zone.name)} via ${shortName(z.exit.name)}`).join(', '),
+      owner_name: ownerName, audience: 'Exit plan', priority: 'important', status: 'issued', issued_by: currentUser?.id || null,
+    });
+    for (const z of w.zones) {
+      triggerAlert({
+        event_id: event.id, alert_type: 'gate_directive', zone_id: z.zone.id,
+        message: `${shortName(z.zone.name)}: please start leaving now through ${shortName(z.exit.name)}. Walk, keep left, take your time.`,
+        severity: 'info', target_audience: 'attendees_zone', auto_generated: false, acknowledged_by: null, acknowledged_at: null,
+      });
+      triggerAlert({
+        event_id: event.id, alert_type: 'gate_directive', zone_id: z.zone.id,
+        message: `Exit wave ${w.number}: release ${shortName(z.zone.name)} towards ${shortName(z.exit.name)}. Hold other zones.`,
+        severity: 'warning', target_audience: 'security', auto_generated: false, acknowledged_by: null, acknowledged_at: null,
+      });
+    }
+  };
+
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch(() => {});
@@ -195,6 +218,9 @@ export const LiveCommandCenter: React.FC = () => {
             <Button variant="outline" size="sm" leftIcon={<Megaphone className="w-4 h-4" />} onClick={() => setComposerOpen((v) => !v)}>
               Message
             </Button>
+            <Button variant="outline" size="sm" leftIcon={<DoorOpen className="w-4 h-4" />} onClick={() => setExitOpen((v) => !v)}>
+              Exit plan
+            </Button>
             <Button variant="ghost" size="icon" onClick={toggleAudioMute} aria-label={isAudioMuted ? 'Turn sound on' : 'Mute sound'}>
               {isAudioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </Button>
@@ -220,6 +246,45 @@ export const LiveCommandCenter: React.FC = () => {
               <Button variant="danger" size="sm" onClick={() => { updateEventStatus(event.id, 'ended'); setConfirmEnd(false); }}>End event</Button>
             </div>
           </div>
+        )}
+
+        {exitOpen && (
+          <section className="rounded-2xl border border-ag-border bg-ag-surface p-4 flex flex-col gap-3" aria-label="Exit plan">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-semibold text-base">Exit plan: {exitPlan.length} waves, about 5 minutes apart</h2>
+              <span className="text-[13px] text-ag-text-secondary">One exit per zone so streams never cross. Stage front leaves last.</span>
+            </div>
+            {exitPlan.length === 0 && <div className="text-ag-text-secondary">Add exits and counted zones to this venue to get a plan.</div>}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {exitPlan.map((w) => {
+                const sent = waveSent(w.number);
+                const prevSent = w.number === 1 || !!waveSent(w.number - 1);
+                return (
+                  <div key={w.number} className="rounded-xl border border-ag-border bg-ag-black p-4 flex flex-col gap-3">
+                    <div className="flex justify-between text-[13px]">
+                      <span className="font-semibold">Wave {w.number}</span>
+                      <span className="text-ag-text-secondary tabular">{w.people.toLocaleString('en-KE')} people</span>
+                    </div>
+                    <ul className="flex flex-col gap-1.5">
+                      {w.zones.map((z) => (
+                        <li key={z.zone.id} className="flex justify-between gap-2">
+                          <span className="truncate">{shortName(z.zone.name)}</span>
+                          <span className="text-ag-text-secondary shrink-0">→ {shortName(z.exit.name)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {sent ? (
+                      <div className="text-[13px] text-ag-text-secondary flex items-center gap-1"><Check className="w-4 h-4" />Sent {new Date(sent.created_at).toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2-digit', hour12: false })}</div>
+                    ) : (
+                      <Button size="sm" onClick={() => sendWave(w)} disabled={!prevSent}>
+                        {prevSent ? `Send wave ${w.number}` : `After wave ${w.number - 1}`}
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         )}
 
         {composerOpen && (

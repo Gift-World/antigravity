@@ -307,3 +307,64 @@ export function buildSituation(params: {
 
   return { level: effective, headline, sub, zones, items, inside, capacityPct };
 }
+
+// ---------------------------------------------------------------------------
+// Exit plan. Most crushes happen when everyone leaves at once. The plan:
+//   * give every crowd zone ONE exit, balancing people across exits, so
+//     streams never cross;
+//   * release in waves about 5 minutes apart: back and side zones first, the
+//     stage front last (it can only move once the space behind it clears).
+// ---------------------------------------------------------------------------
+export interface ExitAssignment {
+  zone: VenueZone;
+  people: number;
+  exit: VenueZone;
+}
+export interface ExitWave {
+  number: number;
+  startsInMin: number;
+  zones: ExitAssignment[];
+  people: number;
+}
+
+const RELEASE_ORDER: Record<string, number> = { vendor_area: 0, vip: 1, floor_section: 2, medical_post: 3, stage: 4 };
+
+export function planExit(event: Event | undefined, zoneStates: ZoneState[], waveGapMin = 5, waves = 3): ExitWave[] {
+  const zones = event?.venue?.zones || [];
+  const exits = zones.filter((z) => z.zone_type === 'exit_gate' || (z.zone_type === 'entry_gate' && !/vip|artist|staff/i.test(z.name)));
+  if (!exits.length) return [];
+  const crowd = zoneStates
+    .filter((z) => z.zone.zone_type in RELEASE_ORDER && z.zone.zone_type !== 'medical_post')
+    .map((z) => ({ zone: z.zone, people: Math.max(0, Math.round(z.people ?? 0)) }));
+  if (!crowd.length) return [];
+
+  // Biggest zones claim the least-loaded exit first.
+  const load = new Map(exits.map((e) => [e.id, 0]));
+  const assigned: ExitAssignment[] = [...crowd]
+    .sort((a, b) => b.people - a.people)
+    .map((c) => {
+      const exit = exits.reduce((best, e) => (load.get(e.id)! < load.get(best.id)! ? e : best));
+      load.set(exit.id, load.get(exit.id)! + c.people);
+      return { ...c, exit };
+    });
+
+  // Order by release priority, then split into waves of roughly equal size.
+  const ordered = assigned.sort((a, b) => (RELEASE_ORDER[a.zone.zone_type] ?? 2) - (RELEASE_ORDER[b.zone.zone_type] ?? 2) || a.people - b.people);
+  const total = ordered.reduce((s, a) => s + a.people, 0) || 1;
+  const target = total / Math.min(waves, ordered.length);
+  const out: ExitWave[] = [];
+  let current: ExitAssignment[] = [];
+  let sum = 0;
+  ordered.forEach((a, i) => {
+    current.push(a);
+    sum += a.people;
+    const isLast = i === ordered.length - 1;
+    const nextIsStage = ordered[i + 1]?.zone.zone_type === 'stage';
+    if (isLast || (sum >= target && out.length < waves - 1) || (nextIsStage && out.length < waves - 1 && current.length > 0)) {
+      out.push({ number: out.length + 1, startsInMin: out.length * waveGapMin, zones: current, people: sum });
+      current = [];
+      sum = 0;
+    }
+  });
+  return out;
+}

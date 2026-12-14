@@ -210,7 +210,7 @@ export interface EventSupplier {
 }
 
 export type BudgetLineStatus = 'draft' | 'approved' | 'committed' | 'paid';
-export type PaymentStatus = 'planned' | 'awaiting_approval' | 'due' | 'paid' | 'overdue';
+export type PaymentStatus = 'planned' | 'awaiting_approval' | 'due' | 'held' | 'paid' | 'overdue';
 
 export interface EventBudgetLine {
   id: string;
@@ -473,4 +473,31 @@ export interface WaitlistEntry {
   event_size?: string;
   message?: string;
   created_at: string;
+}
+
+export interface StaffShift {
+  id: string;
+  event_id: string;
+  user_id: string;
+  started_at: string;
+  ended_at?: string | null;
+  rate_per_hour: number;
+  status: 'open' | 'closed' | 'paid';
+  payout_id?: string | null;
+  created_at: string;
+}
+
+export interface Payout {
+  id: string;
+  event_id: string;
+  kind: 'organiser' | 'supplier' | 'staff';
+  payee_name: string;
+  phone?: string | null;
+  amount: number;
+  reference_id?: string | null;
+  status: 'requested' | 'sent' | 'failed' | 'cancelled';
+  mpesa_receipt?: string | null;
+  requested_by?: string | null;
+  created_at: string;
+  sent_at?: string | null;
 }
