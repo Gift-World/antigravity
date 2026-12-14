@@ -3,6 +3,7 @@ import React, { useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAppStore } from '@/lib/store';
 import { CleanLandingPage } from '@/routes/CleanLandingPage';
+import { PrivacyPage, TermsPage, NotFoundPage } from '@/routes/LegalPage';
 import { Login } from '@/routes/auth/Login';
 import { Register } from '@/routes/auth/Register';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
@@ -32,7 +33,7 @@ export const App: React.FC = () => {
   const { initData, isLoadingInitialData, isSupabaseConnected } = useAppStore();
   const location = useLocation();
   // Marketing and auth pages never wait on the database.
-  const isPublicPage = ['/', '/login', '/register'].includes(location.pathname);
+  const isPublicPage = ['/', '/login', '/register', '/privacy', '/terms'].includes(location.pathname);
 
   useEffect(() => {
     initData();
@@ -69,6 +70,8 @@ export const App: React.FC = () => {
       <Routes>
         {/* Public Landing Page */}
         <Route path="/" element={<CleanLandingPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
 
         {/* Authentication */}
         <Route path="/login" element={<Login />} />
@@ -130,8 +133,8 @@ export const App: React.FC = () => {
           <Route path="safety" element={<AttendeeSafety />} />
         </Route>
 
-        {/* Catch-all redirect */}
-        <Route path="*" element={<Navigate to="/" replace />} />
+        {/* Branded 404 */}
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </>
   );

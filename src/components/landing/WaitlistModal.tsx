@@ -62,8 +62,8 @@ export const WaitlistModal: React.FC<WaitlistModalProps> = ({ isOpen, onClose })
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Request Early Access"
-      description="Deploy autonomous crowd safety infrastructure for your upcoming events."
+      title="Book a walkthrough"
+      description="Tell us about your next event. We will walk you through Antigravity on your own venue."
       maxWidth="md"
     >
       {isSubmitted ? (

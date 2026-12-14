@@ -32,11 +32,11 @@ export default {
         },
       },
       fontFamily: {
-        // One family everywhere. "mono" stays as a name so existing classes
-        // keep working, but renders Inter with tabular figures (see index.css).
-        display: ['Inter', 'system-ui', 'sans-serif'],
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        mono: ['Inter', 'system-ui', 'sans-serif'],
+        // One family everywhere (Geist). "mono" stays as a name so existing classes
+        // keep working, but renders Geist with tabular figures (see index.css).
+        display: ['Geist', 'system-ui', 'sans-serif'],
+        sans: ['Geist', 'system-ui', 'sans-serif'],
+        mono: ['Geist', 'system-ui', 'sans-serif'],
       },
       backgroundImage: {
         // Gradients retired: solid fills only.
