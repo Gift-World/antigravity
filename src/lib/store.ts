@@ -382,7 +382,17 @@ export const useAppStore = create<AppState>((set, get) => ({
         // Set up Realtime listeners to sync across all browsers
         supabaseService.subscribeToAllRealtime({
           onAlert: (newAlert) => {
-            get().triggerAlert(newAlert);
+            // Realtime delivery: show it, never re-insert it (that would echo
+            // back over realtime forever).
+            if (get().alerts.some((a) => a.id === newAlert.id)) return;
+            if (!get().isAudioMuted) {
+              if (newAlert.severity === 'critical') soundManager.playCriticalAlert();
+              else soundManager.playWarningAlert();
+            }
+            set((state) => ({
+              alerts: [newAlert, ...state.alerts],
+              criticalFlashAlert: newAlert.severity === 'critical' ? newAlert : state.criticalFlashAlert,
+            }));
           },
           onIncident: (updatedIncident) => {
             set((state) => {
@@ -605,14 +615,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   triggerAlert: (alertData) => {
     const { isAudioMuted, isSupabaseConnected } = get();
 
+    // A real UUID up front, so the realtime echo of this insert is recognised
+    // as the same alert instead of being shown twice.
     const newAlert: Alert = {
       ...alertData,
-      id: `alert_${Date.now()}`,
+      id: crypto.randomUUID(),
       created_at: new Date().toISOString(),
     };
 
     if (isSupabaseConnected && !alertData.auto_generated) {
-      supabaseService.insertAlert(alertData);
+      supabaseService.insertAlert({ ...alertData, id: newAlert.id } as Alert);
     }
 
     if (!isAudioMuted) {
@@ -655,7 +667,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   createIncident: (incidentData) => {
     const newIncident: Incident = {
       ...incidentData,
-      id: `inc_${Date.now()}`,
+      id: crypto.randomUUID(),
       created_at: new Date().toISOString(),
       status: incidentData.status || 'open',
     };
@@ -694,7 +706,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   createEvent: (eventData) => {
     const newEvent: Event = {
-      id: `e_${Date.now()}`,
+      id: crypto.randomUUID(),
       organization_id: get().currentOrg.id || 'org_main',
       venue_id: eventData.venue_id || (get().venues[0]?.id || ''),
       title: eventData.title || 'Untitled Event',
@@ -746,7 +758,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   addVenue: (venueData) => {
     const newVenue: Venue = {
-      id: `v_${Date.now()}`,
+      id: crypto.randomUUID(),
       organization_id: get().currentOrg.id || 'org_main',
       name: venueData.name || 'Custom Venue',
       address: venueData.address || '',
@@ -769,7 +781,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   addVenueZone: (venueId, zoneData) => {
     const newZone: VenueZone = {
-      id: `z_${Date.now()}`,
+      id: crypto.randomUUID(),
       venue_id: venueId,
       name: zoneData.name || 'Zone',
       zone_type: zoneData.zone_type || 'floor_section',
@@ -1202,110 +1214,64 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   runSimulationTick: () => {
-    // Never invent crowd data against a real database: live readings must
-    // come from gate scans, stewards or sensors.
+    // Demo mode only. Never invent crowd data against a real database: live
+    // readings must come from gate scans, stewards or sensors.
     if (!get().isSimulationActive || get().isSupabaseConnected) return;
 
-    const { events, activeEventId, densityReadings, simulationTicks, isSupabaseConnected } = get();
-    if (events.length === 0 || densityReadings.length === 0) return;
-
+    const { events, activeEventId, densityReadings, simulationTicks, commandDecisions } = get();
     const liveEvent = events.find((e) => e.id === activeEventId) || events.find((e) => e.status === 'live');
-    if (!liveEvent) return;
+    if (!liveEvent?.venue?.zones) return;
 
     const nextTick = simulationTicks + 1;
-    const cyclePos = nextTick % 48;
+    const updates: Partial<AppState> = { simulationTicks: nextTick };
 
-    // Pick a zone from real readings
-    const targetReading = densityReadings[0];
-    const scanDelta = Math.floor(Math.random() * 4) + 1;
-
-    const updatedReadings = densityReadings.map((r, idx) => {
-      if (idx === 0) {
-        let targetDensity = 2.4 + (cyclePos / 40) * 3.3;
-        if (cyclePos >= 44) {
-          targetDensity = 3.6;
-        }
-        const d = Number(targetDensity.toFixed(2));
-        let risk: ZoneDensityReading['risk_level'] = 'safe';
-        if (d >= 5.5) risk = 'critical';
-        else if (d >= 4.5) risk = 'warning';
-        else if (d >= 3.0) risk = 'elevated';
-
-        const reading: ZoneDensityReading = {
-          ...r,
-          density_per_sqm: d,
-          risk_level: risk,
-          estimated_count: Math.round(d * 600),
-          timestamp: new Date().toISOString(),
-        };
-
-        if (isSupabaseConnected && cyclePos % 4 === 0) {
-          supabaseService.insertZoneDensityReading(reading);
-        }
-
-        return reading;
+    // A new steward count per crowd zone roughly every 10 seconds.
+    if (nextTick % 4 === 0) {
+      const now = new Date();
+      const recentRelief = (zoneName: string) =>
+        commandDecisions.some(
+          (d) =>
+            d.event_id === liveEvent.id &&
+            d.audience === zoneName.replace(/\s*\(.*\)\s*/, '').trim() &&
+            now.getTime() - new Date(d.created_at).getTime() < 15 * 60000
+        );
+      const fresh: ZoneDensityReading[] = [];
+      for (const zone of liveEvent.venue.zones) {
+        if (['entry_gate', 'exit_gate', 'parking'].includes(zone.zone_type)) continue;
+        const last = densityReadings.find((r) => r.zone_id === zone.id && r.event_id === liveEvent.id);
+        if (!last) continue;
+        const perTick = 10 / 60; // minutes per new reading
+        let slopePerMin = (Math.random() - 0.5) * 0.04;
+        if (zone.zone_type === 'stage') slopePerMin = recentRelief(zone.name) ? -0.07 : 0.08;
+        const floor = zone.zone_type === 'stage' ? 3.2 : 0.2;
+        const d = Math.max(floor, Math.min(6.5, Number(last.density_per_sqm) + slopePerMin * perTick));
+        const density = Math.round(d * 100) / 100;
+        const area = zone.area_sqm || Math.max(zone.capacity / 2, 1);
+        fresh.push({
+          id: `sim_${zone.id}_${nextTick}`,
+          event_id: liveEvent.id,
+          zone_id: zone.id,
+          timestamp: now.toISOString(),
+          estimated_count: Math.round(density * area),
+          density_per_sqm: density,
+          risk_level: density >= 5.5 ? 'critical' : density >= 4.5 ? 'warning' : density >= 3 ? 'elevated' : 'safe',
+          source: 'manual',
+        });
       }
+      updates.densityReadings = [...fresh, ...densityReadings].slice(0, 1500);
 
-      // Other zones fluctuate slightly
-      const drift = (Math.random() - 0.5) * 0.06;
-      const newDensity = Math.max(1.0, Math.min(4.2, Number((r.density_per_sqm + drift).toFixed(2))));
-      let risk: ZoneDensityReading['risk_level'] = 'safe';
-      if (newDensity >= 4.5) risk = 'warning';
-      else if (newDensity >= 3.0) risk = 'elevated';
-
-      return {
-        ...r,
-        density_per_sqm: newDensity,
-        risk_level: risk,
-        estimated_count: Math.round(r.estimated_count + drift * 100),
-        timestamp: new Date().toISOString(),
-      };
-    });
-
-    if (cyclePos === 24 && targetReading) {
-      get().triggerAlert({
-        event_id: liveEvent.id,
-        zone_id: targetReading.zone_id,
-        alert_type: 'density_warning',
-        message: 'DENSITY WARNING: High crowd density detected in zone. Prepare holding lanes.',
-        severity: 'warning',
-        target_audience: 'security',
-        auto_generated: true,
-        acknowledged_by: null,
-        acknowledged_at: null,
-      });
-    } else if (cyclePos === 38 && targetReading) {
-      get().triggerAlert({
-        event_id: liveEvent.id,
-        zone_id: targetReading.zone_id,
-        alert_type: 'density_critical',
-        message: 'CRITICAL CRUSH RISK: Extreme density detected. Open emergency relief exits immediately.',
-        severity: 'critical',
-        target_audience: 'all',
-        auto_generated: true,
-        acknowledged_by: null,
-        acknowledged_at: null,
-      });
+      // Gates drift around their usual pace.
+      const rates = { ...get().scansPerMinuteByGate };
+      for (const id of Object.keys(rates)) {
+        const r = rates[id];
+        rates[id] = { in: Math.max(5, Math.round(r.in + (Math.random() - 0.5) * 6)), out: Math.max(0, Math.round(r.out + (Math.random() - 0.5) * 2)) };
+      }
+      updates.scansPerMinuteByGate = rates;
+      updates.events = get().events.map((e) =>
+        e.id === liveEvent.id ? { ...e, current_attendance: Math.min(e.max_capacity, e.current_attendance + Math.floor(Math.random() * 12)) } : e
+      );
     }
-
-    // Gate throughput update
-    const randomGateId = Object.keys(get().scansPerMinuteByGate)[0] || 'c1111111-1111-1111-1111-111111111111';
-
-    set((state) => ({
-      simulationTicks: nextTick,
-      events: state.events.map((e) =>
-        e.id === liveEvent.id
-          ? { ...e, current_attendance: Math.min(e.max_capacity, e.current_attendance + scanDelta) }
-          : e
-      ),
-      densityReadings: updatedReadings,
-      scansPerMinuteByGate: {
-        ...state.scansPerMinuteByGate,
-        [randomGateId]: {
-          in: Math.floor(Math.random() * 30) + 35,
-          out: Math.floor(Math.random() * 8) + 1,
-        },
-      },
-    }));
+    set(updates);
   },
+
 }));

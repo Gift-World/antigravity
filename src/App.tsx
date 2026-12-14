@@ -46,10 +46,10 @@ export const App: React.FC = () => {
         </div>
         <div className="space-y-1 text-center">
           <div className="font-display font-bold text-lg text-white">
-            Loading ANTIGRAVITY
+            Antigravity
           </div>
           <div className="text-xs text-ag-text-secondary">
-            Connecting real-time telemetry...
+            Loading your event…
           </div>
         </div>
       </div>

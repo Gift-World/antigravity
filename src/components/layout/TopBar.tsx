@@ -73,10 +73,10 @@ export const TopBar: React.FC<{ onOpenNavigation?: () => void }> = ({ onOpenNavi
       <div className="hidden md:flex items-center gap-3">
         <Link
           to={`/dashboard/events/${activeEventId}/live`}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ag-green-dim hover:bg-ag-green/20 border border-ag-green/40 text-xs font-semibold text-ag-green transition-colors"
+          className="flex items-center gap-1.5 px-3 h-9 rounded-lg border border-ag-border hover:border-ag-blue/60 text-[13px] font-semibold text-white transition-colors"
         >
-          <Activity className="w-3.5 h-3.5 animate-pulse" />
-          <span>Live View</span>
+          <Activity className="w-3.5 h-3.5" />
+          <span>Control room</span>
         </Link>
 
         <Link

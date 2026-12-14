@@ -1,40 +1,47 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --ag-black: #0A0A0F;
-  --ag-surface: #12121A;
-  --ag-surface-hover: #1A1A25;
-  --ag-border: #2A2A35;
-  --ag-text-primary: #E8E8ED;
-  --ag-text-secondary: #8888A0;
-  --ag-text-muted: #55556A;
-
-  --ag-green: #00E676;
-  --ag-green-dim: rgba(0, 230, 118, 0.12);
-  --ag-yellow: #FFD740;
-  --ag-yellow-dim: rgba(255, 215, 64, 0.12);
-  --ag-orange: #FF9100;
-  --ag-orange-dim: rgba(255, 145, 0, 0.12);
-  --ag-red: #FF1744;
-  --ag-red-dim: rgba(255, 23, 68, 0.12);
-  --ag-blue: #448AFF;
-  --ag-blue-dim: rgba(68, 138, 255, 0.12);
-  --ag-purple: #B388FF;
-  --ag-purple-dim: rgba(179, 136, 255, 0.12);
-
-  --ag-gradient-brand: linear-gradient(135deg, #448AFF 0%, #00E676 100%);
+  --ag-black: #0B0D10;
+  --ag-surface: #12151A;
+  --ag-surface-hover: #1A1F27;
+  --ag-border: #232932;
+  --ag-text-primary: #E8EAED;
+  --ag-text-secondary: #A3ACB7;
+  --ag-text-muted: #7E8794;
+  --ag-calm: #3FB27F;
+  --ag-watch: #F2A93B;
+  --ag-act: #F0524F;
+  --ag-accent: #4C8DFF;
 }
 
 body {
   margin: 0;
-  background-color: #0A0A0F;
-  color: #E8E8ED;
-  font-family: 'Inter', sans-serif;
+  background-color: #0B0D10;
+  color: #E8EAED;
+  font-family: 'Inter', system-ui, sans-serif;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
+
+/* Numbers line up; "mono" is Inter with tabular figures, not a code font. */
+.font-mono, .tabular { font-variant-numeric: tabular-nums; letter-spacing: 0 !important; }
+
+/* Readability floor: nothing smaller than 12px, no shouty letter-spacing. */
+.text-\[9px\], .text-\[10px\], .text-\[11px\] { font-size: 12px !important; line-height: 1.4 !important; }
+.tracking-widest, .tracking-wider, .tracking-\[\.16em\] { letter-spacing: 0.02em !important; }
+
+/* Sentence case everywhere: no shouty uppercase labels. */
+.uppercase { text-transform: none !important; }
+
+/* Decorative gradients retired (the photo scrim, bg-gradient-to-t, stays). */
+.bg-gradient-to-r, .bg-gradient-to-br, .bg-gradient-to-b, .bg-gradient-to-l { background-image: none !important; }
+.shadow-xl, .shadow-2xl { box-shadow: none !important; }
+
+/* Glow effects retired: depth comes from borders, not neon. */
+.shadow-ag-blue\/20, .shadow-ag-green\/20, .shadow-ag-red\/20, .shadow-ag-blue\/30 { --tw-shadow-color: transparent !important; }
 
 /* Custom Scrollbars */
 ::-webkit-scrollbar {
@@ -43,11 +50,11 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #0A0A0F;
+  background: #0B0D10;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #2A2A35;
+  background: #232932;
   border-radius: 4px;
 }
 

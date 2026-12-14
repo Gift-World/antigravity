@@ -86,7 +86,7 @@ export const TicketManagement: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-display font-bold text-xl text-white">
-            Smart Ticket & Cryptographic QR Vault
+            Tickets
           </h2>
           <p className="text-xs text-ag-text-secondary font-mono">
             Server-signed, single-entry passes with an M-Pesa receipt for every sale
@@ -145,7 +145,7 @@ export const TicketManagement: React.FC = () => {
                 <th className="p-3.5">Price</th>
                 <th className="p-3.5">Status</th>
                 <th className="p-3.5">M-Pesa Receipt</th>
-                <th className="p-3.5">Cryptographic Hash</th>
+                <th className="p-3.5">Signature</th>
                 <th className="p-3.5 text-right">Actions</th>
               </tr>
             </thead>
@@ -219,7 +219,7 @@ export const TicketManagement: React.FC = () => {
               />
             </div>
             <div className="space-y-1 text-xs font-mono">
-              <div className="text-ag-text-muted">SHA-256 Hash Digest:</div>
+              <div className="text-ag-text-muted">Server signature:</div>
               <div className="text-ag-blue text-[11px] bg-ag-black p-2 rounded break-all max-w-sm border border-ag-border">
                 {inspectTicket.qr_code_hash}
               </div>

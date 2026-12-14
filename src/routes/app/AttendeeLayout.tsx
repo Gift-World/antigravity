@@ -5,7 +5,7 @@ import { isSupabaseConfigured } from '@/lib/supabase';
 import { Outlet, NavLink, Link, useNavigate } from 'react-router-dom';
 import { AntigravityLogo } from '@/components/ui/AntigravityLogo';
 import { useAppStore } from '@/lib/store';
-import { Ticket, Shield, HeartPulse, Smartphone } from 'lucide-react';
+import { Ticket, Shield, HeartPulse, Smartphone, CalendarDays } from 'lucide-react';
 import { UserRole } from '@/types/database';
 
 export const AttendeeLayout: React.FC = () => {
@@ -27,7 +27,7 @@ export const AttendeeLayout: React.FC = () => {
   return (
     <div className="min-h-screen bg-ag-black text-ag-text-primary flex justify-center selection:bg-ag-blue/30 font-sans">
       {/* Mobile Shell Wrapper (Max 480px Centered) */}
-      <div className="w-full max-w-md min-h-screen bg-ag-surface flex flex-col border-x border-ag-border shadow-2xl relative">
+      <div className="w-full max-w-md min-h-screen bg-ag-surface flex flex-col border-x border-ag-border relative">
         {/* Top Header */}
         <header className="h-16 px-4 border-b border-ag-border bg-ag-surface/95 backdrop-blur-md flex items-center justify-between sticky top-0 z-30">
           <Link to="/" className="flex items-center gap-2">
@@ -37,7 +37,7 @@ export const AttendeeLayout: React.FC = () => {
           <div className="flex items-center gap-2">
             <div className="text-right hidden sm:block">
               <div className="text-xs font-bold text-white leading-tight truncate max-w-[120px]">
-                {currentUser.full_name?.replace('Commander ', '').replace('Captain ', '') || 'Attendee'}
+                {currentUser.full_name || 'Guest'}
               </div>
             </div>
 
@@ -65,8 +65,21 @@ export const AttendeeLayout: React.FC = () => {
           <Outlet />
         </main>
 
-        {/* 3 Simple Bottom Tabs: My Ticket, Safety, Guardian */}
-        <nav className="fixed bottom-0 max-w-md w-full h-16 bg-ag-surface/98 border-t border-ag-border backdrop-blur-lg flex items-center justify-around z-40 px-2 py-1 shadow-2xl">
+        {/* Bottom tabs: Events, My ticket, Safety, Phone */}
+        <nav className="fixed bottom-0 max-w-md w-full h-16 bg-ag-surface border-t border-ag-border flex items-center justify-around z-40 px-2 py-1" aria-label="App sections">
+          <NavLink
+            to="/app"
+            end
+            className={({ isActive }) =>
+              `flex flex-col items-center justify-center py-1 px-3 rounded-lg transition-colors ${
+                isActive ? 'text-ag-blue font-bold' : 'text-ag-text-secondary hover:text-white'
+              }`
+            }
+          >
+            <CalendarDays className="w-5 h-5 mb-0.5" />
+            <span className="text-[11px]">Events</span>
+          </NavLink>
+
           <NavLink
             to="/app/tickets"
             className={({ isActive }) =>
@@ -78,7 +91,7 @@ export const AttendeeLayout: React.FC = () => {
             }
           >
             <Ticket className="w-5 h-5 mb-0.5" />
-            <span className="text-[11px]">My Ticket</span>
+            <span className="text-[11px]">My ticket</span>
           </NavLink>
 
           <NavLink
@@ -106,7 +119,7 @@ export const AttendeeLayout: React.FC = () => {
             }
           >
             <Smartphone className="w-5 h-5 mb-0.5" />
-            <span className="text-[11px]">Guardian</span>
+            <span className="text-[11px]">Phone</span>
           </NavLink>
         </nav>
       </div>

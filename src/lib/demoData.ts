@@ -31,31 +31,47 @@ const minutesAgo = (m: number) => new Date(Date.now() - m * 60000).toISOString()
 const hoursFromNow = (h: number) => new Date(Date.now() + h * 3600000).toISOString();
 const zid = (n: number) => `d0000000-0000-4000-8000-1${String(n).padStart(11, '0')}`;
 
-const zoneSpecs: [string, VenueZone['zone_type'], number][] = [
-  ['Gate A (North Turnstiles)', 'entry_gate', 2500],
-  ['Gate B (East Entrance)', 'entry_gate', 2500],
-  ['Gate C (South Express)', 'entry_gate', 2000],
-  ['Gate D (VIP Fast Track)', 'entry_gate', 1000],
-  ['Main Stage & Pit Barrier', 'stage', 1500],
-  ['Main Floor North (Front)', 'floor_section', 3500],
-  ['Main Floor South', 'floor_section', 4500],
-  ['VIP Lounge East', 'vip', 1200],
-  ['VIP Lounge West', 'vip', 1200],
-  ['Medical Post Alpha', 'medical_post', 100],
-  ['Medical Post Bravo', 'medical_post', 100],
-  ['Food & Cashless Bar Court', 'vendor_area', 1800],
-  ['Emergency Exits North', 'exit_gate', 4000],
+const zoneSpecs: [string, VenueZone['zone_type'], number, number][] = [
+  ['Gate A (North Turnstiles)', 'entry_gate', 2500, 300],
+  ['Gate B (East Entrance)', 'entry_gate', 2500, 300],
+  ['Gate C (South Express)', 'entry_gate', 2000, 250],
+  ['Gate D (VIP Fast Track)', 'entry_gate', 1000, 150],
+  ['Main Stage & Pit Barrier', 'stage', 1500, 650],
+  ['Main Floor North (Front)', 'floor_section', 3500, 1700],
+  ['Main Floor South', 'floor_section', 4500, 2400],
+  ['VIP Lounge East', 'vip', 1200, 700],
+  ['VIP Lounge West', 'vip', 1200, 700],
+  ['Medical Post Alpha', 'medical_post', 100, 80],
+  ['Medical Post Bravo', 'medical_post', 100, 80],
+  ['Food & Cashless Bar Court', 'vendor_area', 1800, 1100],
+  ['Emergency Exits North', 'exit_gate', 4000, 800],
 ];
+
+/** Demo density curve per zone index (1-based), as a function of p in [0,1]
+ * over the last two hours. The stage pit builds towards a warning. */
+export function demoDensityAt(index: number, p: number): number {
+  const curves: Record<number, (p: number) => number> = {
+    5: (q) => 0.6 + 4.1 * Math.pow(q, 1.4),
+    6: (q) => 0.5 + 3.1 * q,
+    7: (q) => 0.3 + 2.1 * q,
+    8: (q) => 0.2 + 1.5 * q,
+    9: (q) => 0.2 + 1.2 * q,
+    12: (q) => 0.4 + 2.5 * Math.sin(q * Math.PI),
+  };
+  const f = curves[index] || ((q: number) => 0.2 + 0.3 * q);
+  return Math.round(f(p) * 100) / 100;
+}
 
 export function buildDemoDataset() {
   const now = new Date().toISOString();
 
-  const zones: VenueZone[] = zoneSpecs.map(([name, zone_type, capacity], i) => ({
+  const zones: VenueZone[] = zoneSpecs.map(([name, zone_type, capacity, area_sqm], i) => ({
     id: zid(i + 1),
     venue_id: VENUE,
     name,
     zone_type,
     capacity,
+    area_sqm,
     sort_order: i + 1,
   }));
 
@@ -109,25 +125,26 @@ export function buildDemoDataset() {
     venue,
   };
 
-  // Current readings: mostly calm, front of house building up.
-  const densities: Record<number, number> = { 5: 4.7, 6: 3.6, 7: 2.4, 8: 1.8, 9: 1.5, 10: 0.4, 11: 0.3, 12: 2.9 };
+  // Two hours of steward counts, every 5 minutes, per crowd zone.
   const risk = (d: number): RiskLevel => (d >= 5.5 ? 'critical' : d >= 4.5 ? 'warning' : d >= 3 ? 'elevated' : 'safe');
-  const densityReadings: ZoneDensityReading[] = zones
-    .filter((z) => !['entry_gate', 'exit_gate'].includes(z.zone_type))
-    .map((z) => {
-      const idx = zones.indexOf(z) + 1;
-      const d = densities[idx] ?? 1.2;
-      return {
-        id: `demo_dr_${idx}`,
+  const densityReadings: ZoneDensityReading[] = [];
+  zones.forEach((z, i) => {
+    if (['entry_gate', 'exit_gate'].includes(z.zone_type)) return;
+    for (let step = 0; step <= 24; step++) {
+      const d = demoDensityAt(i + 1, step / 24);
+      densityReadings.push({
+        id: `demo_dr_${i + 1}_${step}`,
         event_id: EVENT,
         zone_id: z.id,
-        timestamp: minutesAgo(1),
-        estimated_count: Math.round(d * (z.capacity / 2)),
+        timestamp: minutesAgo(120 - step * 5),
+        estimated_count: Math.round(d * (z.area_sqm || z.capacity / 2)),
         density_per_sqm: d,
         risk_level: risk(d),
         source: 'manual',
-      };
-    });
+      });
+    }
+  });
+  densityReadings.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
 
   const tiers = ['Regular', 'Regular', 'Regular', 'VIP'];
   const tickets: Ticket[] = Array.from({ length: 40 }, (_, i) => {

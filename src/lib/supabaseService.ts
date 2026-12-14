@@ -412,7 +412,7 @@ export const supabaseService = {
   async insertEventIntegration(integration: EventIntegration) { try { await supabase.from('event_integrations').insert([integration]); } catch (err) {} },
   async updateEventIntegration(integrationId: string, updates: Partial<EventIntegration>) { try { await supabase.from('event_integrations').update(updates).eq('id', integrationId); } catch (err) {} },
 
-  async insertAlert(alert: Omit<Alert, 'id' | 'created_at'>) {
+  async insertAlert(alert: Omit<Alert, 'created_at'> | Omit<Alert, 'id' | 'created_at'>) {
     try {
       const { data, error } = await supabase.from('alerts').insert([alert]).select().single();
       if (error) throw error;

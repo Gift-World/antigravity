@@ -184,7 +184,7 @@ export const IncidentsPage: React.FC = () => {
       <Modal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
-        title="Report Tactical Incident"
+        title="Report an incident"
       >
         <form onSubmit={handleCreate} className="space-y-4">
           <Input

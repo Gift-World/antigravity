@@ -78,7 +78,7 @@ export const AttendeeGuardian: React.FC = () => {
 
           <div className="space-y-3 max-w-xs">
             <h1 className="font-display font-bold text-3xl tracking-tight leading-tight text-white drop-shadow-lg">
-              DEVICE PROTECTED BY ANTIGRAVITY
+              Phone protection on
             </h1>
             <p className="text-xs text-white/90">
               High-decibel alarm sounding. Your location has been broadcast to stadium security.
@@ -147,7 +147,7 @@ export const AttendeeGuardian: React.FC = () => {
         <Card className="p-4 border-ag-yellow/40 bg-ag-surface space-y-3 animate-in fade-in duration-200">
           <div className="flex items-center justify-between text-xs border-b border-ag-border pb-2.5">
             <span className="font-semibold text-white flex items-center gap-1.5">
-              <Radio className="w-3.5 h-3.5 text-ag-green animate-pulse" /> Live Telemetry
+              <Radio className="w-3.5 h-3.5 text-ag-green animate-pulse" /> Live location
             </span>
             <Badge variant="yellow" size="sm">
               ARMED

@@ -160,7 +160,7 @@ export const AnalyticsReports: React.FC = () => {
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
           <div className="bg-ag-black/50 p-3 rounded border border-ag-border">
-            <div className="text-[10px] text-ag-text-muted uppercase">Peak Spatial Density</div>
+            <div className="text-[10px] text-ag-text-muted uppercase">Peak density</div>
             <div className="font-display font-bold text-xl text-ag-orange mt-1">5.2 /m²</div>
             <div className="text-[10px] text-ag-text-secondary">Averted @ 17:42</div>
           </div>
@@ -191,7 +191,7 @@ export const AnalyticsReports: React.FC = () => {
         <Card className="space-y-3">
           <div className="flex items-center justify-between">
             <h4 className="font-display font-bold text-sm text-white">
-              Spatial Density Timeline (People / m²)
+              Density over the night (people per m²)
             </h4>
             <span className="text-[10px] font-mono text-ag-text-muted">Threshold: 4.5 Warning</span>
           </div>

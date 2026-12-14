@@ -44,21 +44,21 @@ export const AttendeeEvents: React.FC = () => {
     <div className="space-y-4">
       {/* Hero Welcome Banner */}
       <div className="bg-gradient-to-br from-ag-surface via-ag-black to-ag-surface rounded-[16px] p-5 text-white shadow-xl border border-ag-border space-y-2">
-        <div className="inline-flex items-center gap-1.5 bg-ag-green-dim text-ag-green px-2.5 py-0.5 rounded-full text-xs font-mono font-bold border border-ag-green/30">
+        <div className="inline-flex items-center gap-1.5 bg-ag-surface-hover text-ag-text-secondary px-2.5 py-0.5 rounded-full text-xs font-semibold border border-ag-border">
           <ShieldCheck className="w-3.5 h-3.5" />
-          <span>PROTECTED BY ANTIGRAVITY</span>
+          <span>Safer nights out</span>
         </div>
         <h2 className="font-display font-bold text-xl leading-tight">
-          Discover Live Events with Zero Safety Compromise
+          Find an event. Your ticket lives here.
         </h2>
         <p className="text-xs text-ag-text-secondary font-mono">
-          Real-time crush prevention, server-signed tickets that cannot be copied in, and built-in anti-theft Guardian Mode.
+          Pay with M-Pesa, walk in with one scan, and get told the calmest way out if it ever gets crowded.
         </p>
       </div>
 
       {/* Events List */}
       <div className="space-y-4">
-        <h3 className="font-display font-bold text-base text-white">Featured Live Events</h3>
+        <h3 className="font-display font-bold text-base text-white">Events near you</h3>
 
         {publishedEvents.length === 0 ? (
           <Card className="p-8 text-center space-y-3 border-ag-border bg-ag-surface">
@@ -111,7 +111,7 @@ export const AttendeeEvents: React.FC = () => {
               {/* Ticket Tiers Selection */}
               <div className="pt-2 border-t border-ag-border space-y-2">
                 <span className="text-[11px] font-mono uppercase tracking-wider text-ag-text-muted">
-                  Available Ticket Tiers
+                  Tickets
                 </span>
                 <div className="space-y-2">
                   {event.ticket_tiers.map((tier) => (
@@ -121,7 +121,7 @@ export const AttendeeEvents: React.FC = () => {
                     >
                       <div>
                         <div className="text-xs font-bold text-white">{tier.name}</div>
-                        <div className="text-xs font-mono font-bold text-ag-green">
+                        <div className="text-xs font-mono font-bold text-white">
                           KES {tier.price.toLocaleString()}
                         </div>
                       </div>
@@ -131,7 +131,7 @@ export const AttendeeEvents: React.FC = () => {
                         onClick={() => handleStartPurchase(event, tier)}
                         className="text-xs font-bold"
                       >
-                        Buy M-Pesa
+                        Pay with M-Pesa
                       </Button>
                     </div>
                   ))}
