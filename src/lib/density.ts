@@ -74,3 +74,13 @@ export function getRiskLabel(risk: RiskLevel): string {
       return 'SAFE CAPACITY';
   }
 }
+
+/** Most recent reading per zone (readings may hold history, newest first or not). */
+export function latestReadingsByZone<T extends { zone_id: string; timestamp: string }>(readings: T[]): Map<string, T> {
+  const latest = new Map<string, T>();
+  for (const r of readings) {
+    const prev = latest.get(r.zone_id);
+    if (!prev || new Date(r.timestamp).getTime() > new Date(prev.timestamp).getTime()) latest.set(r.zone_id, r);
+  }
+  return latest;
+}

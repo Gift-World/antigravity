@@ -1,5 +1,7 @@
 // src/routes/field/FieldResponderApp.tsx
 import React, { useState, useEffect } from 'react';
+import { HeadcountReporter } from '@/components/live/HeadcountReporter';
+import { latestReadingsByZone } from '@/lib/density';
 import { AccountButton } from '@/components/auth/AccountButton';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { useNavigate, Link } from 'react-router-dom';
@@ -120,7 +122,7 @@ export const FieldResponderApp: React.FC = () => {
   }, [latestAlert, lastSeenAlertId]);
 
   // Overall density risk status
-  const maxDensity = Math.max(...densityReadings.map((r) => r.density_per_sqm), 1.0);
+  const maxDensity = Math.max(...[...latestReadingsByZone(densityReadings).values()].map((r) => Number(r.density_per_sqm)), 0);
   const statusLabel = maxDensity >= 5.5 ? 'DANGER' : maxDensity >= 4.5 ? 'CAUTION' : 'SAFE';
 
   // Role switch handler
@@ -333,13 +335,16 @@ export const FieldResponderApp: React.FC = () => {
                 </div>
               </Card>
 
+              {/* Steward headcount: the real input behind zone density */}
+              <HeadcountReporter />
+
               {/* View-Only Stadium Heatmap */}
               <div className="h-[380px] rounded-2xl overflow-hidden border border-ag-border bg-ag-black/50">
                 <VenueHeatmap />
               </div>
 
               <div className="p-3 bg-ag-black/60 border border-ag-border rounded-xl text-xs text-ag-text-secondary flex items-center justify-between">
-                <span>{isMedical ? 'Medical Stations: Tents 1 & 2 Active' : 'Gates A, B, C, D Staffed'}</span>
+                <span>{isMedical ? 'Medical view' : 'Security view'} · {activeEvent?.title || 'No live event'}</span>
                 <span className="text-ag-green font-semibold flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" /> Synchronized
                 </span>

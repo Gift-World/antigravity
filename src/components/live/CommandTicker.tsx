@@ -1,13 +1,19 @@
 // src/components/live/CommandTicker.tsx
 import React from 'react';
 import { useAppStore } from '@/lib/store';
+import { latestReadingsByZone } from '@/lib/density';
 import { Shield, Radio, Activity, AlertTriangle, Users, Smartphone, HeartPulse } from 'lucide-react';
 
 export const CommandTicker: React.FC = () => {
   const { events, activeEventId, densityReadings, incidents, alerts, scansPerMinuteByGate } = useAppStore();
   const activeEvent = events.find((e) => e.id === activeEventId) || events[0];
 
-  const peakDensity = Math.max(...densityReadings.map((r) => r.density_per_sqm), 0);
+  const zones = activeEvent?.venue?.zones || [];
+  const latest = [...latestReadingsByZone(densityReadings.filter((r) => !activeEvent || r.event_id === activeEvent.id)).values()];
+  const peak = latest.reduce<(typeof latest)[number] | null>((best, r) => (!best || Number(r.density_per_sqm) > Number(best.density_per_sqm) ? r : best), null);
+  const peakDensity = Number(peak?.density_per_sqm || 0);
+  const peakZoneName = peak ? zones.find((z) => z.id === peak.zone_id)?.name : undefined;
+  const gates = zones.filter((z) => z.zone_type === 'entry_gate').slice(0, 2);
   const openIncidents = incidents.filter((i) => i.status !== 'resolved').length;
   const theftIncidents = incidents.filter((i) => i.incident_type === 'phone_theft' && i.status !== 'resolved').length;
   const medIncidents = incidents.filter((i) => i.incident_type === 'medical' && i.status !== 'resolved').length;
@@ -19,21 +25,15 @@ export const CommandTicker: React.FC = () => {
       icon: <Activity className="w-3 h-3 text-ag-green" />,
       color: peakDensity >= 5.5 ? 'text-ag-red font-bold' : peakDensity >= 4.5 ? 'text-ag-orange' : 'text-ag-green',
     },
-    {
-      label: 'GATE A INGRESS',
-      value: `${scansPerMinuteByGate['c1111111-1111-1111-1111-111111111111']?.in || 48} /min`,
+    ...gates.map((gate) => ({
+      label: `${gate.name.split('(')[0].trim().toUpperCase()} INGRESS`,
+      value: `${scansPerMinuteByGate[gate.id]?.in ?? 0} /min`,
       icon: <Radio className="w-3 h-3 text-ag-blue" />,
       color: 'text-ag-blue',
-    },
-    {
-      label: 'GATE B INGRESS',
-      value: `${scansPerMinuteByGate['c2222222-2222-2222-2222-222222222222']?.in || 62} /min`,
-      icon: <Radio className="w-3 h-3 text-ag-blue" />,
-      color: 'text-ag-blue',
-    },
+    })),
     {
       label: 'PEAK DENSITY',
-      value: `${peakDensity.toFixed(1)} people/m² (Main Floor North)`,
+      value: peak ? `${peakDensity.toFixed(1)} people/m²${peakZoneName ? ` (${peakZoneName})` : ''}` : 'No readings yet',
       icon: <Users className="w-3 h-3 text-ag-orange" />,
       color: peakDensity >= 4.5 ? 'text-ag-orange font-bold' : 'text-ag-text-primary',
     },

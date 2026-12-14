@@ -153,7 +153,7 @@ export const VenueHeatmap: React.FC = () => {
         zone_id: zoneId,
         timestamp: new Date().toISOString(),
         estimated_count: 0,
-        density_per_sqm: 1.0,
+        density_per_sqm: 0, // no reading yet: never imply a measured value
         risk_level: 'safe',
         source: 'scan_count',
       }

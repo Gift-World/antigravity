@@ -135,6 +135,8 @@ export interface VenueZone {
   name: string;
   zone_type: ZoneType;
   capacity: number;
+  /** Usable standing area. When unset, density assumes capacity / 2 m². */
+  area_sqm?: number | null;
   polygon_coords?: [number, number][];
   sort_order: number;
 }

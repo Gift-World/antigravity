@@ -1,5 +1,6 @@
 // src/components/live/LiveCommandCenter.tsx
 import React, { useState, useEffect } from 'react';
+import { latestReadingsByZone } from '@/lib/density';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { useAppStore } from '@/lib/store';
 import { AntigravityLogo } from '@/components/ui/AntigravityLogo';
@@ -96,7 +97,7 @@ export const LiveCommandCenter: React.FC = () => {
   };
 
   // Peak spatial density
-  const peakDensity = Math.max(...densityReadings.map((r) => r.density_per_sqm), 0);
+  const peakDensity = Math.max(...[...latestReadingsByZone(densityReadings).values()].map((r) => Number(r.density_per_sqm)), 0);
   const isDanger = peakDensity >= 5.5;
   const isCaution = peakDensity >= 4.5 && !isDanger;
 

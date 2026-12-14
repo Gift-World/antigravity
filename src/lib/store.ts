@@ -350,12 +350,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           readinessChecks: d.readinessChecks,
           commandDecisions: d.commandDecisions,
           eventIntegrations: d.eventIntegrations,
-          scansPerMinuteByGate: {
-            'c1111111-1111-1111-1111-111111111111': { in: 48, out: 4 },
-            'c2222222-2222-2222-2222-222222222222': { in: 62, out: 7 },
-            'c3333333-3333-3333-3333-333333333333': { in: 34, out: 2 },
-            'c4444444-4444-4444-4444-444444444444': { in: 18, out: 1 },
-          },
+          scansPerMinuteByGate: {},
         });
 
         // Set up Realtime listeners to sync across all browsers
@@ -377,10 +372,9 @@ export const useAppStore = create<AppState>((set, get) => ({
             });
           },
           onDensity: (newDensity) => {
+            // Keep a rolling history; the newest reading per zone wins on screen.
             set((state) => ({
-              densityReadings: state.densityReadings.map((r) =>
-                r.zone_id === newDensity.zone_id ? newDensity : r
-              ),
+              densityReadings: [newDensity, ...state.densityReadings].slice(0, 1000),
             }));
           },
           onGateScan: (newScan) => {

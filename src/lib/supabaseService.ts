@@ -198,6 +198,30 @@ export const supabaseService = {
     return (data as Ticket[]) || [];
   },
 
+  /** Steward / sensor headcount for a zone. The database converts it to
+   * people per m², classifies risk and raises de-duplicated alerts. */
+  async recordZoneHeadcount(eventId: string, zoneId: string, count: number, source: 'manual' | 'camera' | 'ble_mesh' = 'manual') {
+    const { data, error } = await supabase.rpc('record_zone_headcount', {
+      p_event_id: eventId,
+      p_zone_id: zoneId,
+      p_count: count,
+      p_source: source,
+    });
+    if (error) throw new Error(error.message);
+    return data as { density: number; risk_level: string; area_sqm: number; alert_raised: boolean };
+  },
+
+  /** Real per-gate throughput from scans over the last few minutes. */
+  async fetchGateFlow(eventId: string, minutes = 5): Promise<Record<string, { in: number; out: number }>> {
+    const { data, error } = await supabase.rpc('gate_flow', { p_event_id: eventId, p_minutes: minutes });
+    if (error || !data) return {};
+    const flow: Record<string, { in: number; out: number }> = {};
+    for (const row of data as { gate_id: string; in_per_minute: number; out_per_minute: number }[]) {
+      flow[row.gate_id] = { in: Number(row.in_per_minute), out: Number(row.out_per_minute) };
+    }
+    return flow;
+  },
+
   async fetchTicket(ticketId: string): Promise<Ticket | null> {
     const { data } = await supabase.from('tickets').select('*').eq('id', ticketId).maybeSingle();
     return (data as Ticket) || null;
